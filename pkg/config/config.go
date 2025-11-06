@@ -10,14 +10,22 @@ import (
 )
 
 type Config struct {
-	Port string
+	Port      string
+	DBHost    string
+	DBPort    string
+	DBName    string
+	DBUser    string
+	DBPass    string
+	DBSSLMode string
 }
 
 func Load() (Config, error) {
 	_ = loadDotEnv(".env")
-	envPort := strings.TrimSpace(os.Getenv("PORT"))
-	flagPort := flag.String("port", "", "TCP port to listen on")
+
+	flagPort := flag.String("port", "", "TCP port to listen on (e.g. 3000)")
 	flag.Parse()
+
+	envPort := strings.TrimSpace(os.Getenv("PORT"))
 	port := envPort
 	if *flagPort != "" {
 		port = *flagPort
@@ -28,7 +36,27 @@ func Load() (Config, error) {
 	if _, err := fmt.Sscanf(port, "%d", new(int)); err != nil {
 		return Config{}, fmt.Errorf("invalid port %q: %w", port, err)
 	}
-	return Config{Port: port}, nil
+
+	cfg := Config{
+		Port:      port,
+		DBHost:    getenvFirst([]string{"DB_HOST", "POSTGRES_HOST"}, "localhost"),
+		DBPort:    getenvFirst([]string{"DB_PORT", "POSTGRES_PORT"}, "5432"),
+		DBName:    getenvFirst([]string{"DB_NAME", "POSTGRES_DB"}, "test_db"),
+		DBUser:    getenvFirst([]string{"DB_USER", "POSTGRES_USER"}, ""),
+		DBPass:    getenvFirst([]string{"DB_PASSWORD", "POSTGRES_PASSWORD"}, ""),
+		DBSSLMode: getenvFirst([]string{"DB_SSLMODE", "POSTGRES_SSLMODE"}, "disable"),
+	}
+
+	return cfg, nil
+}
+
+func getenvFirst(keys []string, def string) string {
+	for _, k := range keys {
+		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+			return v
+		}
+	}
+	return def
 }
 
 func loadDotEnv(path string) error {
@@ -37,6 +65,7 @@ func loadDotEnv(path string) error {
 		return err
 	}
 	defer f.Close()
+
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -49,9 +78,17 @@ func loadDotEnv(path string) error {
 		}
 		key := strings.TrimSpace(k)
 		val := strings.Trim(strings.TrimSpace(v), `"`)
+
 		if _, exists := os.LookupEnv(key); !exists {
 			_ = os.Setenv(key, val)
 		}
 	}
 	return sc.Err()
+}
+
+func (c Config) PGURL() string {
+	return fmt.Sprintf(
+		"postgres://%s:%s@%s:%s/%s?sslmode=%s",
+		c.DBUser, c.DBPass, c.DBHost, c.DBPort, c.DBName, c.DBSSLMode,
+	)
 }
