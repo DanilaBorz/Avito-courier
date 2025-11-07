@@ -1,4 +1,4 @@
-// Package httpapi реализует маршрутизацию и регистрацию эндпойнтов.
+// Package httpapi реализует маршрутизацию и регистрацию эндпоинтов.
 package httpapi
 
 import "net/http"

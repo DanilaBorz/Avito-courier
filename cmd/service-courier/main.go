@@ -10,41 +10,39 @@ import (
 	"time"
 
 	"service-courier/internal/httpapi"
+	"service-courier/internal/service"
 	"service-courier/internal/storage"
 	"service-courier/pkg/config"
 )
 
 func main() {
-	log.SetOutput(os.Stdout)
-
 	cfg, err := config.Load()
 	if err != nil {
-		log.Fatalf("config error: %v", err)
+		log.Fatalf("config: %v", err)
 	}
 
-	pool, err := storage.Open(context.Background(), cfg.PGURL(), 10)
+	pool, err := storage.Open(context.Background(), cfg.PGURL(), 0)
 	if err != nil {
-		log.Fatalf("db open error: %v", err)
+		log.Fatalf("db open: %v", err)
 	}
 	defer pool.Close()
 
 	repo := storage.NewRepository(pool)
-	couriers := &httpapi.CouriersHandler{Repo: repo}
+	svc := service.NewCouriersService(repo)
+	couriers := &httpapi.CouriersHandler{SVC: svc}
 
 	mux := httpapi.NewMux(couriers)
+	addr := ":" + cfg.Port
 	srv := &http.Server{
-		Addr:              ":" + cfg.Port,
+		Addr:              addr,
 		Handler:           mux,
-		ReadHeaderTimeout: 3 * time.Second,
-		ReadTimeout:       5 * time.Second,
-		WriteTimeout:      10 * time.Second,
-		IdleTimeout:       60 * time.Second,
+		ReadHeaderTimeout: 5 * time.Second,
 	}
 
 	go func() {
-		log.Printf("listening on :%s", cfg.Port)
+		log.Printf("service-courier listening on %s", addr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("server error: %v", err)
+			log.Fatalf("listen: %v", err)
 		}
 	}()
 

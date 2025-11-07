@@ -8,17 +8,13 @@ import (
 	"strings"
 	"time"
 
+	"service-courier/internal/apperr"
 	"service-courier/internal/domain"
 
 	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-)
-
-var (
-	ErrNotFound      = errors.New("not found")
-	ErrPhoneConflict = errors.New("phone already exists")
 )
 
 type Repository struct {
@@ -61,6 +57,9 @@ WHERE id = $1
 		&c.ID, &c.Name, &c.Phone, &c.Status, &c.CreatedAt, &c.UpdatedAt,
 	)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.Courier{}, apperr.ErrNotFound
+		}
 		return domain.Courier{}, err
 	}
 	return c, nil
@@ -78,39 +77,32 @@ ORDER BY id
 	}
 	defer rows.Close()
 
-	var out []domain.Courier
+	var res []domain.Courier
 	for rows.Next() {
 		var c domain.Courier
 		if err := rows.Scan(&c.ID, &c.Name, &c.Phone, &c.Status, &c.CreatedAt, &c.UpdatedAt); err != nil {
 			return nil, err
 		}
-		out = append(out, c)
+		res = append(res, c)
 	}
-	return out, rows.Err()
+	return res, rows.Err()
 }
 
 func (r *Repository) CreateCourier(ctx context.Context, c *domain.Courier) error {
-	const q = `
+	const query = `
 INSERT INTO couriers (name, phone, status)
 VALUES ($1, $2, $3)
-RETURNING id, created_at, updated_at
+RETURNING id, created_at, updated_at;
 `
-	return r.pool.QueryRow(ctx, q, c.Name, c.Phone, c.Status).
+	err := r.pool.QueryRow(ctx, query, c.Name, c.Phone, c.Status).
 		Scan(&c.ID, &c.CreatedAt, &c.UpdatedAt)
-}
-
-func (r *Repository) UpdateCourier(ctx context.Context, c *domain.Courier) error {
-	name, phone, status := &c.Name, &c.Phone, &c.Status
-	updated, err := r.UpdateCourierPartial(ctx, c.ID, name, phone, status)
 	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation {
+			return apperr.ErrConflict
+		}
 		return err
 	}
-
-	c.Name = updated.Name
-	c.Phone = updated.Phone
-	c.Status = updated.Status
-	c.CreatedAt = updated.CreatedAt
-	c.UpdatedAt = updated.UpdatedAt
 	return nil
 }
 
@@ -156,16 +148,14 @@ RETURNING id, name, phone, status, created_at, updated_at
 `, strings.Join(sets, ", "), i)
 
 	var c domain.Courier
-	err := r.pool.QueryRow(ctx, q, args...).Scan(
-		&c.ID, &c.Name, &c.Phone, &c.Status, &c.CreatedAt, &c.UpdatedAt,
-	)
-	if err != nil {
+	row := r.pool.QueryRow(ctx, q, args...)
+	if err := row.Scan(&c.ID, &c.Name, &c.Phone, &c.Status, &c.CreatedAt, &c.UpdatedAt); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, ErrNotFound
+			return nil, apperr.ErrNotFound
 		}
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation {
-			return nil, ErrPhoneConflict
+			return nil, apperr.ErrConflict
 		}
 		return nil, err
 	}
