@@ -1,4 +1,4 @@
-// Package httpapi содержит HTTP-обработчики (эндпойнты) и роутинг.
+// Package httpapi содержит HTTP-обработчики (эндпоинты) и роутинг.
 package httpapi
 
 import (

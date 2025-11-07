@@ -17,9 +17,7 @@ json() { jq -c . 2>/dev/null || cat; }
 
 # -------- Helpers --------
 
-# +7XXXXXXXXXX (ровно 10 цифр после +7)
 rand_phone_plus7() {
-  # начинаем с +79, затем еще 9 цифр (итого 10 цифр после +7)
   local digits=""
   while [ ${#digits} -lt 9 ]; do
     digits="${digits}$((RANDOM % 10))"
@@ -27,7 +25,6 @@ rand_phone_plus7() {
   echo "+79${digits}"
 }
 
-# 8XXXXXXXXXX (ровно 10 цифр после 8)
 rand_phone_8() {
   local digits=""
   while [ ${#digits} -lt 10 ]; do
@@ -69,7 +66,7 @@ curl -s -o /dev/null -w "ping: %{http_code}\n" "$BASE/ping"
 curl -s -o /dev/null -w "health: %{http_code}\n" -I "$BASE/healthcheck"
 
 say "POST 201 (валидные name/phone/status)"
-PHONE_PLUS7=$(rand_phone_plus7)     # соответствует ^\+7\d{10}$
+PHONE_PLUS7=$(rand_phone_plus7)   
 CID=$(post_courier "Антон Тест" "$PHONE_PLUS7" "available")
 echo "CID=$CID"
 
@@ -110,7 +107,7 @@ curl -i -X POST "$BASE/courier" -H 'Content-Type: application/json' \
   -d "{\"name\":\"A\",\"phone\":\"$(rand_phone_plus7)\",\"status\":\"available\"}"
 
 say "POST 201 с номером формата 8XXXXXXXXXX"
-PHONE_8=$(rand_phone_8)            # соответствует ^8\d{10}$
+PHONE_8=$(rand_phone_8)      
 CID2=$(post_courier "Жора Мирный" "$PHONE_8" "busy")
 echo "CID2=$CID2"
 

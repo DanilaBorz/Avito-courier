@@ -1,3 +1,4 @@
+// Package service comm
 package service
 
 import (
@@ -58,7 +59,7 @@ func (s *couriersService) Create(ctx context.Context, name, phone, status string
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	if err := s.repo.CreateCourier(ctx, c); err != nil {
-		return nil, err // уже apperr.ErrConflict при дубликате
+		return nil, err
 	}
 	return c, nil
 }

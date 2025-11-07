@@ -1,4 +1,4 @@
-// Package domain how it should to be
+// Package domain courier struct
 package domain
 
 import "time"
