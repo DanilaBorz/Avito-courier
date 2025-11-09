@@ -38,88 +38,34 @@
 
 ## Архитектура
 
-Слои и зависимости выстроены по принципам **Low Coupling / High Cohesion** и **SOLID**.
-
 ```
-          +-------------------+
-          |    cmd/main.go    |  ← точка входа (DI: repo → service → http)
-          +---------+---------+
-                    |
-   +----------------+----------------+
-   |                                 |
-+--v-----+                     +-----v--+
-| httpapi|                     | storage|  ← инфраструктура (PostgreSQL/pgx)
-+--+-----+                     +-----+--+
-   |                                 |
-   |       +----------------+        |
-   +------->    service     <--------+
-           +--------+-------+
-                    |
-                 +--v--+
-                 |domain|    ← бизнес-модель
-                 +--+---+
-                    |
-                 +--v--+
-                 |apperr|    ← единый словарь ошибок (ErrValidation/ErrNotFound/ErrConflict)
-                 +-----+
+cmd/main.go → httpapi (Handlers, DTO) → service (бизнес‑логика) → storage (repo) → PostgreSQL
+           ↘ apperr (единые ошибки) ↙ domain (чистые модели)
 ```
 
-- `httpapi` знает только про интерфейс сервиса и про `apperr` (маппит на HTTP-коды).
-- `service` содержит бизнес-правила, валидирует вход и работает **через интерфейс** репозитория.
-- `storage` — реализация репозитория для PostgreSQL; маппит ошибки БД в `apperr`.
-- `domain` — чистая модель.
-- `apperr` — общий пакет ошибок, одинаковый для всех слоёв.
-
----
+Ключевые принципы:
+- **Handlers тонкие** — только парсинг, валидация DTO и маппинг ошибок.
+- **Service** работает через интерфейс репозитория, оборачивает неожиданные ошибки контекстом.
+- **Repository** переводит PG‑ошибки в `apperr` (`ErrNotFound`, `ErrConflict`).
+- **domain** — без json‑тегов, не знает про БД/HTTP.
+- **.env не обязателен** — если нет, сервис стартует с дефолтами/флагами.
 
 ## Структура проекта
 
 ```
-.
-├── cmd/
-│   └── service-courier/
-│       └── main.go                 # входная точка: DI, сервер, graceful shutdown
-├── internal/
-│   ├── apperr/
-│   │   └── apperr.go               # ErrValidation / ErrNotFound / ErrConflict
-│   ├── domain/
-│   │   └── courier.go              # модель курьера
-│   ├── httpapi/
-│   │   ├── handlers.go             # ping/healthcheck
-│   │   ├── couriers.go             # обработчики CRUD (тонкие)
-│   │   └── router.go               # сборка маршрутов (ServeMux)
-│   ├── service/
-│   │   └── courier.go              # интерфейсы + бизнес-логика
-│   └── storage/
-│       └── postgres.go             # подключение к БД, реализация репозитория (pgx)
-├── migrations/
-│   └── 0001_init.sql               # схема + unique(phone) + CHECK(status) + updated_at
-├── pkg/
-│   └── config/
-│       └── config.go               # .env + сборка DSN (PGURL)
-├── scripts/
-│   └── crud-smoke.sh               # smoke-скрипт
-├── docker-compose.yml
-├── .env
-├── Makefile
-└── README.md
+internal/
+  apperr/         # ErrValidation / ErrNotFound / ErrConflict
+  domain/         # Courier (чистая модель)
+  httpapi/        # DTO, Handlers, Router
+  service/        # бизнес‑логика, интерфейсы
+  storage/
+    db/           # Open pool, ping retry
+    courier/      # repo для couriers (pgx)
+migrations/       # goose миграции
+pkg/config/       # env + flags → Config
+scripts/          # smoke‑тест
+docker-compose.yml
 ```
-
-**Контракты на стыках:**
-
-```go
-type CourierRepository interface {
-    GetCourier(ctx context.Context, id int64) (domain.Courier, error)
-    ListCouriers(ctx context.Context) ([]domain.Courier, error)
-    CreateCourier(ctx context.Context, c *domain.Courier) error
-    UpdateCourierPartial(ctx context.Context, id int64, name, phone, status *string) (*domain.Courier, error)
-}
-```
-
-- `service` возвращает только `apperr.Err*` для бизнес-валидации; ошибки БД приходят уже переведёнными в `apperr` слоем `storage`.
-- `httpapi` маппит `apperr → HTTP-коды` и не импортирует `storage`.
-
----
 
 ## Требования
 - Go **1.25+**

@@ -1,4 +1,3 @@
-// Package config загружает конфигурацию приложения.
 package config
 
 import (
@@ -20,7 +19,9 @@ type Config struct {
 }
 
 func Load() (Config, error) {
-	_ = loadDotEnv(".env")
+	if err := loadDotEnv(".env"); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: could not load .env: %v\n", err)
+	}
 
 	flagPort := flag.String("port", "", "TCP port to listen on (e.g. 3000)")
 	flag.Parse()
@@ -62,7 +63,7 @@ func getenvFirst(keys []string, def string) string {
 func loadDotEnv(path string) error {
 	f, err := os.Open(path)
 	if err != nil {
-		return err
+		return fmt.Errorf("open %s: %w", path, err)
 	}
 	defer f.Close()
 
@@ -80,7 +81,9 @@ func loadDotEnv(path string) error {
 		val := strings.Trim(strings.TrimSpace(v), `"`)
 
 		if _, exists := os.LookupEnv(key); !exists {
-			_ = os.Setenv(key, val)
+			if err := os.Setenv(key, val); err != nil {
+				fmt.Fprintf(os.Stderr, "warning: could not set env %q: %v\n", key, err)
+			}
 		}
 	}
 	return sc.Err()

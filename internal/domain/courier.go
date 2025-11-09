@@ -1,13 +1,12 @@
-// Package domain courier struct
 package domain
 
 import "time"
 
 type Courier struct {
-	ID        int64     `json:"id"`
-	Name      string    `json:"name"`
-	Phone     string    `json:"phone"`
-	Status    string    `json:"status"`
-	CreatedAt time.Time `json:"-"`
-	UpdatedAt time.Time `json:"-"`
+	ID        int64
+	Name      string
+	Phone     string
+	Status    string
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }

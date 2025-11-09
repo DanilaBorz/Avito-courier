@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -8,11 +9,45 @@ import (
 	"strconv"
 
 	"service-courier/internal/apperr"
-	"service-courier/internal/service"
+	"service-courier/internal/domain"
 )
 
+type CouriersUsecase interface {
+	GetByID(ctx context.Context, id int64) (domain.Courier, error)
+	List(ctx context.Context) ([]domain.Courier, error)
+	Create(ctx context.Context, name, phone, status string) (*domain.Courier, error)
+	Update(ctx context.Context, id int64, name, phone, status *string) (*domain.Courier, error)
+}
+
 type CouriersHandler struct {
-	SVC service.CouriersUsecase
+	usecase CouriersUsecase
+}
+
+func NewCouriersHandler(uc CouriersUsecase) *CouriersHandler {
+	return &CouriersHandler{usecase: uc}
+}
+
+func toCourierResponse(c domain.Courier) courierResponse {
+	return courierResponse{
+		ID:     c.ID,
+		Name:   c.Name,
+		Phone:  c.Phone,
+		Status: c.Status,
+	}
+}
+
+func toCourierResponseSlice(list []domain.Courier) []courierResponse {
+	out := make([]courierResponse, 0, len(list))
+	for _, c := range list {
+		out = append(out, toCourierResponse(c))
+	}
+	return out
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
 }
 
 func (h *CouriersHandler) GetByID(w http.ResponseWriter, r *http.Request) {
@@ -20,13 +55,15 @@ func (h *CouriersHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
 		return
 	}
+
 	_, p := path.Split(r.URL.Path)
 	id, err := strconv.ParseInt(p, 10, 64)
 	if err != nil || id <= 0 {
 		http.Error(w, "invalid id", http.StatusBadRequest)
 		return
 	}
-	c, err := h.SVC.GetByID(r.Context(), id)
+
+	c, err := h.usecase.GetByID(r.Context(), id)
 	if err != nil {
 		switch {
 		case errors.Is(err, apperr.ErrValidation):
@@ -38,7 +75,8 @@ func (h *CouriersHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	writeJSON(w, http.StatusOK, c)
+
+	writeJSON(w, http.StatusOK, toCourierResponse(c))
 }
 
 func (h *CouriersHandler) List(w http.ResponseWriter, r *http.Request) {
@@ -46,12 +84,13 @@ func (h *CouriersHandler) List(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
 		return
 	}
-	cs, err := h.SVC.List(r.Context())
+
+	cs, err := h.usecase.List(r.Context())
 	if err != nil {
 		http.Error(w, "failed to list", http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, http.StatusOK, cs)
+	writeJSON(w, http.StatusOK, toCourierResponseSlice(cs))
 }
 
 func (h *CouriersHandler) Create(w http.ResponseWriter, r *http.Request) {
@@ -59,16 +98,18 @@ func (h *CouriersHandler) Create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
 		return
 	}
-	var in struct {
-		Name   string `json:"name"`
-		Phone  string `json:"phone"`
-		Status string `json:"status"`
-	}
+
+	var in CreateCourierRequest
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		http.Error(w, "bad json", http.StatusBadRequest)
 		return
 	}
-	c, err := h.SVC.Create(r.Context(), in.Name, in.Phone, in.Status)
+	if err := in.Validate(); err != nil {
+		http.Error(w, "validation failed", http.StatusBadRequest)
+		return
+	}
+
+	c, err := h.usecase.Create(r.Context(), in.Name, in.Phone, in.Status)
 	if err != nil {
 		switch {
 		case errors.Is(err, apperr.ErrValidation):
@@ -80,7 +121,8 @@ func (h *CouriersHandler) Create(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	writeJSON(w, http.StatusCreated, c)
+
+	writeJSON(w, http.StatusCreated, toCourierResponse(*c))
 }
 
 func (h *CouriersHandler) Update(w http.ResponseWriter, r *http.Request) {
@@ -88,17 +130,18 @@ func (h *CouriersHandler) Update(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
 		return
 	}
-	var in struct {
-		ID     int64   `json:"id"`
-		Name   *string `json:"name,omitempty"`
-		Phone  *string `json:"phone,omitempty"`
-		Status *string `json:"status,omitempty"`
-	}
+
+	var in UpdateCourierRequest
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		http.Error(w, "bad json", http.StatusBadRequest)
 		return
 	}
-	updated, err := h.SVC.Update(r.Context(), in.ID, in.Name, in.Phone, in.Status)
+	if err := in.Validate(); err != nil {
+		http.Error(w, "validation failed", http.StatusBadRequest)
+		return
+	}
+
+	updated, err := h.usecase.Update(r.Context(), in.ID, in.Name, in.Phone, in.Status)
 	if err != nil {
 		switch {
 		case errors.Is(err, apperr.ErrValidation):
@@ -112,11 +155,6 @@ func (h *CouriersHandler) Update(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	writeJSON(w, http.StatusOK, updated)
-}
 
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	writeJSON(w, http.StatusOK, toCourierResponse(*updated))
 }

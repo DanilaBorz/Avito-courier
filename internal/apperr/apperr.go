@@ -1,4 +1,3 @@
-// Package apperr comm
 package apperr
 
 import "errors"

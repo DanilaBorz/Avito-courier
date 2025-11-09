@@ -1,107 +1,129 @@
-// Package service comm
 package service
 
 import (
 	"context"
-	"regexp"
-	"strings"
+	"errors"
+	"fmt"
 	"time"
 
 	"service-courier/internal/apperr"
 	"service-courier/internal/domain"
 )
 
-type CourierRepository interface {
+type courierRepository interface {
 	GetCourier(ctx context.Context, id int64) (domain.Courier, error)
 	ListCouriers(ctx context.Context) ([]domain.Courier, error)
 	CreateCourier(ctx context.Context, c *domain.Courier) error
 	UpdateCourierPartial(ctx context.Context, id int64, name, phone, status *string) (*domain.Courier, error)
 }
 
-type CouriersUsecase interface {
-	GetByID(ctx context.Context, id int64) (domain.Courier, error)
-	List(ctx context.Context) ([]domain.Courier, error)
-	Create(ctx context.Context, name, phone, status string) (*domain.Courier, error)
-	Update(ctx context.Context, id int64, name, phone, status *string) (*domain.Courier, error)
+type couriersService struct {
+	repo    courierRepository
+	timeout time.Duration
 }
 
-type couriersService struct{ repo CourierRepository }
+func NewCouriersService(repo courierRepository) *couriersService {
+	return &couriersService{
+		repo:    repo,
+		timeout: 3 * time.Second,
+	}
+}
 
-func NewCouriersService(repo CourierRepository) CouriersUsecase { return &couriersService{repo: repo} }
-
-var (
-	phoneRx = regexp.MustCompile(`^(?:\+7|8)\d{10}$`)
-	nameRx  = regexp.MustCompile(`^[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё \-]{1,49}$`)
-)
+func NewCouriersServiceWithTimeout(repo courierRepository, timeout time.Duration) *couriersService {
+	if timeout <= 0 {
+		timeout = 3 * time.Second
+	}
+	return &couriersService{
+		repo:    repo,
+		timeout: timeout,
+	}
+}
 
 func (s *couriersService) GetByID(ctx context.Context, id int64) (domain.Courier, error) {
-	if id <= 0 {
-		return domain.Courier{}, apperr.ErrValidation
-	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
-	return s.repo.GetCourier(ctx, id)
-}
 
-func (s *couriersService) List(ctx context.Context) ([]domain.Courier, error) {
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	return s.repo.ListCouriers(ctx)
-}
-
-func (s *couriersService) Create(ctx context.Context, name, phone, status string) (*domain.Courier, error) {
-	name, phone, status = strings.TrimSpace(name), strings.TrimSpace(phone), strings.TrimSpace(status)
-	if name == "" || phone == "" || status == "" ||
-		!nameRx.MatchString(name) || !phoneRx.MatchString(phone) || !validStatus(status) {
-		return nil, apperr.ErrValidation
-	}
-	c := &domain.Courier{Name: name, Phone: phone, Status: status}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	if err := s.repo.CreateCourier(ctx, c); err != nil {
-		return nil, err
+	c, err := s.repo.GetCourier(ctx, id)
+	if err != nil {
+		if errors.Is(err, apperr.ErrNotFound) {
+			return domain.Courier{}, err
+		}
+		return domain.Courier{}, fmt.Errorf("get courier id=%d: %w", id, err)
 	}
 	return c, nil
 }
 
-func (s *couriersService) Update(ctx context.Context, id int64, name, phone, status *string) (*domain.Courier, error) {
-	if id <= 0 {
-		return nil, apperr.ErrValidation
-	}
-	if name == nil && phone == nil && status == nil {
-		return nil, apperr.ErrValidation
-	}
-	if name != nil {
-		v := strings.TrimSpace(*name)
-		if !nameRx.MatchString(v) {
-			return nil, apperr.ErrValidation
-		}
-		name = &v
-	}
-	if phone != nil {
-		v := strings.TrimSpace(*phone)
-		if !phoneRx.MatchString(v) {
-			return nil, apperr.ErrValidation
-		}
-		phone = &v
-	}
-	if status != nil {
-		v := strings.TrimSpace(*status)
-		if !validStatus(v) {
-			return nil, apperr.ErrValidation
-		}
-		status = &v
-	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+func (s *couriersService) List(ctx context.Context) ([]domain.Courier, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
-	return s.repo.UpdateCourierPartial(ctx, id, name, phone, status)
+
+	list, err := s.repo.ListCouriers(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list couriers: %w", err)
+	}
+	return list, nil
 }
 
-func validStatus(s string) bool {
-	switch s {
-	case "available", "busy", "paused":
-		return true
-	default:
-		return false
+type createParams struct {
+	name   string
+	phone  string
+	status string
+}
+
+type updateParams struct {
+	id     int64
+	name   *string
+	phone  *string
+	status *string
+}
+
+func (s *couriersService) Create(ctx context.Context, name, phone, status string) (*domain.Courier, error) {
+	return s.create(ctx, createParams{
+		name:   name,
+		phone:  phone,
+		status: status,
+	})
+}
+
+func (s *couriersService) create(ctx context.Context, p createParams) (*domain.Courier, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+
+	c := &domain.Courier{Name: p.name, Phone: p.phone, Status: p.status}
+
+	err := s.repo.CreateCourier(ctx, c)
+	if err != nil {
+		if errors.Is(err, apperr.ErrConflict) || errors.Is(err, apperr.ErrValidation) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("create courier: %w", err)
 	}
+
+	return c, nil
+}
+
+func (s *couriersService) Update(ctx context.Context, id int64, name, phone, status *string) (*domain.Courier, error) {
+	return s.update(ctx, updateParams{
+		id:     id,
+		name:   name,
+		phone:  phone,
+		status: status,
+	})
+}
+
+func (s *couriersService) update(ctx context.Context, p updateParams) (*domain.Courier, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+
+	c, err := s.repo.UpdateCourierPartial(ctx, p.id, p.name, p.phone, p.status)
+	if err != nil {
+		if errors.Is(err, apperr.ErrNotFound) ||
+			errors.Is(err, apperr.ErrConflict) ||
+			errors.Is(err, apperr.ErrValidation) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("update courier id=%d: %w", p.id, err)
+	}
+
+	return c, nil
 }

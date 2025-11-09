@@ -3,40 +3,46 @@ package main
 import (
 	"context"
 	"log"
+	"net"
 	"net/http"
-	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
 	"service-courier/internal/httpapi"
 	"service-courier/internal/service"
-	"service-courier/internal/storage"
+	"service-courier/internal/storage/courier"
+	"service-courier/internal/storage/db"
 	"service-courier/pkg/config"
 )
 
 func main() {
+	rootCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
 	cfg, err := config.Load()
 	if err != nil {
 		log.Fatalf("config: %v", err)
 	}
 
-	pool, err := storage.Open(context.Background(), cfg.PGURL(), 0)
+	pool, err := db.Open(rootCtx, cfg.PGURL(), 0)
 	if err != nil {
 		log.Fatalf("db open: %v", err)
 	}
 	defer pool.Close()
 
-	repo := storage.NewRepository(pool)
-	svc := service.NewCouriersService(repo)
-	couriers := &httpapi.CouriersHandler{SVC: svc}
+	courierRepository := courier.NewRepository(pool)
+	serviceUsecase := service.NewCouriersService(courierRepository)
+	courierHandler := httpapi.NewCouriersHandler(serviceUsecase)
 
-	mux := httpapi.NewMux(couriers)
+	mux := httpapi.NewMux(courierHandler)
+
 	addr := ":" + cfg.Port
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return rootCtx },
 	}
 
 	go func() {
@@ -46,15 +52,12 @@ func main() {
 		}
 	}()
 
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit
-
+	<-rootCtx.Done()
 	log.Println("Shutting down service-courier")
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := srv.Shutdown(ctx); err != nil {
+	if err := srv.Shutdown(shutdownCtx); err != nil {
 		log.Printf("graceful shutdown failed: %v", err)
 	}
 }
