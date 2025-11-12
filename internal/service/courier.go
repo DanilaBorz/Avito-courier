@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"service-courier/internal/apperr"
 	"service-courier/internal/domain"
@@ -18,31 +17,14 @@ type courierRepository interface {
 }
 
 type couriersService struct {
-	repo    courierRepository
-	timeout time.Duration
+	repo courierRepository
 }
 
 func NewCouriersService(repo courierRepository) *couriersService {
-	return &couriersService{
-		repo:    repo,
-		timeout: 3 * time.Second,
-	}
-}
-
-func NewCouriersServiceWithTimeout(repo courierRepository, timeout time.Duration) *couriersService {
-	if timeout <= 0 {
-		timeout = 3 * time.Second
-	}
-	return &couriersService{
-		repo:    repo,
-		timeout: timeout,
-	}
+	return &couriersService{repo: repo}
 }
 
 func (s *couriersService) GetByID(ctx context.Context, id int64) (domain.Courier, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.timeout)
-	defer cancel()
-
 	c, err := s.repo.GetCourier(ctx, id)
 	if err != nil {
 		if errors.Is(err, apperr.ErrNotFound) {
@@ -54,9 +36,6 @@ func (s *couriersService) GetByID(ctx context.Context, id int64) (domain.Courier
 }
 
 func (s *couriersService) List(ctx context.Context) ([]domain.Courier, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.timeout)
-	defer cancel()
-
 	list, err := s.repo.ListCouriers(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list couriers: %w", err)
@@ -86,13 +65,9 @@ func (s *couriersService) Create(ctx context.Context, name, phone, status string
 }
 
 func (s *couriersService) create(ctx context.Context, p createParams) (*domain.Courier, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.timeout)
-	defer cancel()
-
 	c := &domain.Courier{Name: p.name, Phone: p.phone, Status: p.status}
 
-	err := s.repo.CreateCourier(ctx, c)
-	if err != nil {
+	if err := s.repo.CreateCourier(ctx, c); err != nil {
 		if errors.Is(err, apperr.ErrConflict) || errors.Is(err, apperr.ErrValidation) {
 			return nil, err
 		}
@@ -112,9 +87,6 @@ func (s *couriersService) Update(ctx context.Context, id int64, name, phone, sta
 }
 
 func (s *couriersService) update(ctx context.Context, p updateParams) (*domain.Courier, error) {
-	ctx, cancel := context.WithTimeout(ctx, s.timeout)
-	defer cancel()
-
 	c, err := s.repo.UpdateCourierPartial(ctx, p.id, p.name, p.phone, p.status)
 	if err != nil {
 		if errors.Is(err, apperr.ErrNotFound) ||
@@ -124,6 +96,5 @@ func (s *couriersService) update(ctx context.Context, p updateParams) (*domain.C
 		}
 		return nil, fmt.Errorf("update courier id=%d: %w", p.id, err)
 	}
-
 	return c, nil
 }

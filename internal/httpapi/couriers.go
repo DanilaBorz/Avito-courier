@@ -7,12 +7,15 @@ import (
 	"net/http"
 	"path"
 	"strconv"
+	"time"
 
 	"service-courier/internal/apperr"
 	"service-courier/internal/domain"
 )
 
-type CouriersUsecase interface {
+const requestTimeout = 1 * time.Second
+
+type couriersUsecase interface {
 	GetByID(ctx context.Context, id int64) (domain.Courier, error)
 	List(ctx context.Context) ([]domain.Courier, error)
 	Create(ctx context.Context, name, phone, status string) (*domain.Courier, error)
@@ -20,10 +23,10 @@ type CouriersUsecase interface {
 }
 
 type CouriersHandler struct {
-	usecase CouriersUsecase
+	usecase couriersUsecase
 }
 
-func NewCouriersHandler(uc CouriersUsecase) *CouriersHandler {
+func NewCouriersHandler(uc couriersUsecase) *CouriersHandler {
 	return &CouriersHandler{usecase: uc}
 }
 
@@ -63,7 +66,10 @@ func (h *CouriersHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	c, err := h.usecase.GetByID(r.Context(), id)
+	ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
+	defer cancel()
+
+	c, err := h.usecase.GetByID(ctx, id)
 	if err != nil {
 		switch {
 		case errors.Is(err, apperr.ErrValidation):
@@ -85,7 +91,10 @@ func (h *CouriersHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cs, err := h.usecase.List(r.Context())
+	ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
+	defer cancel()
+
+	cs, err := h.usecase.List(ctx)
 	if err != nil {
 		http.Error(w, "failed to list", http.StatusInternalServerError)
 		return
@@ -109,7 +118,10 @@ func (h *CouriersHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	c, err := h.usecase.Create(r.Context(), in.Name, in.Phone, in.Status)
+	ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
+	defer cancel()
+
+	c, err := h.usecase.Create(ctx, in.Name, in.Phone, in.Status)
 	if err != nil {
 		switch {
 		case errors.Is(err, apperr.ErrValidation):
@@ -141,7 +153,10 @@ func (h *CouriersHandler) Update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	updated, err := h.usecase.Update(r.Context(), in.ID, in.Name, in.Phone, in.Status)
+	ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
+	defer cancel()
+
+	updated, err := h.usecase.Update(ctx, in.ID, in.Name, in.Phone, in.Status)
 	if err != nil {
 		switch {
 		case errors.Is(err, apperr.ErrValidation):
