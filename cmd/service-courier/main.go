@@ -1,0 +1,63 @@
+package main
+
+import (
+	"context"
+	"log"
+	"net"
+	"net/http"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"service-courier/internal/httpapi"
+	"service-courier/internal/service"
+	"service-courier/internal/storage/courier"
+	"service-courier/internal/storage/db"
+	"service-courier/pkg/config"
+)
+
+func main() {
+	rootCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatalf("config: %v", err)
+	}
+
+	pool, err := db.Open(rootCtx, cfg.PGURL(), 0)
+	if err != nil {
+		log.Fatalf("db open: %v", err)
+	}
+	defer pool.Close()
+
+	courierRepository := courier.NewRepository(pool)
+	serviceUsecase := service.NewCouriersService(courierRepository)
+	courierHandler := httpapi.NewCouriersHandler(serviceUsecase)
+
+	mux := httpapi.NewMux(courierHandler)
+
+	addr := ":" + cfg.Port
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return rootCtx },
+	}
+
+	go func() {
+		log.Printf("service-courier listening on %s", addr)
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("listen: %v", err)
+		}
+	}()
+
+	<-rootCtx.Done()
+	log.Println("Shutting down service-courier")
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		log.Printf("graceful shutdown failed: %v", err)
+	}
+}
