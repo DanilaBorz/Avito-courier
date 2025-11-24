@@ -13,6 +13,7 @@ import (
 	"service-courier/internal/service"
 	"service-courier/internal/storage/courier"
 	"service-courier/internal/storage/db"
+	"service-courier/internal/storage/delivery"
 	"service-courier/pkg/config"
 )
 
@@ -35,7 +36,18 @@ func main() {
 	serviceUsecase := service.NewCouriersService(courierRepository)
 	courierHandler := httpapi.NewCouriersHandler(serviceUsecase)
 
-	mux := httpapi.NewMux(courierHandler)
+	deliveryRepository := delivery.NewRepository(pool)
+	deliveryUsecase := service.NewDeliveryService(
+		courierRepository,
+		deliveryRepository,
+		service.NewDeliveryFactory(),
+	)
+
+	deliveryUsecase.StartOverdueWatcher(rootCtx, cfg.DeliveryCheckInterval)
+
+	deliveriesHandler := httpapi.NewDeliveriesHandler(deliveryUsecase)
+
+	mux := httpapi.NewMux(courierHandler, deliveriesHandler)
 
 	addr := ":" + cfg.Port
 	srv := &http.Server{

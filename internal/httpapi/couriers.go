@@ -11,31 +11,26 @@ import (
 
 	"service-courier/internal/apperr"
 	"service-courier/internal/domain"
+	"service-courier/internal/service"
 )
 
 const requestTimeout = 1 * time.Second
 
-type couriersUsecase interface {
-	GetByID(ctx context.Context, id int64) (domain.Courier, error)
-	List(ctx context.Context) ([]domain.Courier, error)
-	Create(ctx context.Context, name, phone, status string) (*domain.Courier, error)
-	Update(ctx context.Context, id int64, name, phone, status *string) (*domain.Courier, error)
-}
-
 type CouriersHandler struct {
-	usecase couriersUsecase
+	usecase service.CouriersUsecase
 }
 
-func NewCouriersHandler(uc couriersUsecase) *CouriersHandler {
+func NewCouriersHandler(uc service.CouriersUsecase) *CouriersHandler {
 	return &CouriersHandler{usecase: uc}
 }
 
 func toCourierResponse(c domain.Courier) courierResponse {
 	return courierResponse{
-		ID:     c.ID,
-		Name:   c.Name,
-		Phone:  c.Phone,
-		Status: c.Status,
+		ID:            c.ID,
+		Name:          c.Name,
+		Phone:         c.Phone,
+		Status:        c.Status,
+		TransportType: string(c.TransportType),
 	}
 }
 
@@ -121,7 +116,7 @@ func (h *CouriersHandler) Create(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 	defer cancel()
 
-	c, err := h.usecase.Create(ctx, in.Name, in.Phone, in.Status)
+	c, err := h.usecase.Create(ctx, in.Name, in.Phone, in.Status, in.TransportType)
 	if err != nil {
 		switch {
 		case errors.Is(err, apperr.ErrValidation):
@@ -156,7 +151,7 @@ func (h *CouriersHandler) Update(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), requestTimeout)
 	defer cancel()
 
-	updated, err := h.usecase.Update(ctx, in.ID, in.Name, in.Phone, in.Status)
+	updated, err := h.usecase.Update(ctx, in.ID, in.Name, in.Phone, in.Status, in.TransportType)
 	if err != nil {
 		switch {
 		case errors.Is(err, apperr.ErrValidation):

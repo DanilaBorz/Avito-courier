@@ -9,11 +9,18 @@ import (
 	"service-courier/internal/domain"
 )
 
+type CouriersUsecase interface {
+	GetByID(ctx context.Context, id int64) (domain.Courier, error)
+	List(ctx context.Context) ([]domain.Courier, error)
+	Create(ctx context.Context, name, phone, status, transportType string) (*domain.Courier, error)
+	Update(ctx context.Context, id int64, name, phone, status, transportType *string) (*domain.Courier, error)
+}
+
 type courierRepository interface {
 	GetCourier(ctx context.Context, id int64) (domain.Courier, error)
 	ListCouriers(ctx context.Context) ([]domain.Courier, error)
 	CreateCourier(ctx context.Context, c *domain.Courier) error
-	UpdateCourierPartial(ctx context.Context, id int64, name, phone, status *string) (*domain.Courier, error)
+	UpdateCourierPartial(ctx context.Context, id int64, name, phone, status, transportType *string) (*domain.Courier, error)
 }
 
 type couriersService struct {
@@ -44,28 +51,69 @@ func (s *couriersService) List(ctx context.Context) ([]domain.Courier, error) {
 }
 
 type createParams struct {
-	name   string
-	phone  string
-	status string
+	name          string
+	phone         string
+	status        string
+	transportType string
 }
 
 type updateParams struct {
-	id     int64
-	name   *string
-	phone  *string
-	status *string
+	id            int64
+	name          *string
+	phone         *string
+	status        *string
+	transportType *string
 }
 
-func (s *couriersService) Create(ctx context.Context, name, phone, status string) (*domain.Courier, error) {
+func normalizeStatus(s string) (string, error) {
+	if s == "" {
+		return "available", nil
+	}
+	switch s {
+	case "available", "busy", "paused":
+		return s, nil
+	default:
+		return "", apperr.ErrValidation
+	}
+}
+
+func normalizeTransportType(t string) (string, error) {
+	if t == "" {
+		return "on_foot", nil
+	}
+	switch t {
+	case "on_foot", "scooter", "car":
+		return t, nil
+	default:
+		return "", apperr.ErrValidation
+	}
+}
+
+func (s *couriersService) Create(ctx context.Context, name, phone, status, transportType string) (*domain.Courier, error) {
 	return s.create(ctx, createParams{
-		name:   name,
-		phone:  phone,
-		status: status,
+		name:          name,
+		phone:         phone,
+		status:        status,
+		transportType: transportType,
 	})
 }
 
 func (s *couriersService) create(ctx context.Context, p createParams) (*domain.Courier, error) {
-	c := &domain.Courier{Name: p.name, Phone: p.phone, Status: p.status}
+	normStatus, err := normalizeStatus(p.status)
+	if err != nil {
+		return nil, err
+	}
+	normTransport, err := normalizeTransportType(p.transportType)
+	if err != nil {
+		return nil, err
+	}
+
+	c := &domain.Courier{
+		Name:          p.name,
+		Phone:         p.phone,
+		Status:        normStatus,
+		TransportType: domain.TransportType(normTransport),
+	}
 
 	if err := s.repo.CreateCourier(ctx, c); err != nil {
 		if errors.Is(err, apperr.ErrConflict) || errors.Is(err, apperr.ErrValidation) {
@@ -77,17 +125,38 @@ func (s *couriersService) create(ctx context.Context, p createParams) (*domain.C
 	return c, nil
 }
 
-func (s *couriersService) Update(ctx context.Context, id int64, name, phone, status *string) (*domain.Courier, error) {
+func (s *couriersService) Update(
+	ctx context.Context,
+	id int64,
+	name, phone, status, transportType *string,
+) (*domain.Courier, error) {
 	return s.update(ctx, updateParams{
-		id:     id,
-		name:   name,
-		phone:  phone,
-		status: status,
+		id:            id,
+		name:          name,
+		phone:         phone,
+		status:        status,
+		transportType: transportType,
 	})
 }
 
 func (s *couriersService) update(ctx context.Context, p updateParams) (*domain.Courier, error) {
-	c, err := s.repo.UpdateCourierPartial(ctx, p.id, p.name, p.phone, p.status)
+	if p.status != nil {
+		v, err := normalizeStatus(*p.status)
+		if err != nil {
+			return nil, err
+		}
+		p.status = &v
+	}
+
+	if p.transportType != nil {
+		v, err := normalizeTransportType(*p.transportType)
+		if err != nil {
+			return nil, err
+		}
+		p.transportType = &v
+	}
+
+	c, err := s.repo.UpdateCourierPartial(ctx, p.id, p.name, p.phone, p.status, p.transportType)
 	if err != nil {
 		if errors.Is(err, apperr.ErrNotFound) ||
 			errors.Is(err, apperr.ErrConflict) ||
