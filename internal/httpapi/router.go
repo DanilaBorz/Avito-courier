@@ -1,27 +1,27 @@
 package httpapi
 
-import "net/http"
+import (
+	"net/http"
 
-func NewMux(couriers *CouriersHandler, deliveries *DeliveriesHandler) *http.ServeMux {
-	mux := http.NewServeMux()
+	"github.com/gorilla/mux"
+)
 
-	mux.HandleFunc("/ping", Ping)
-	mux.HandleFunc("/healthcheck", Healthcheck)
-	mux.HandleFunc("/delivery/assign", deliveries.Assign)
-	mux.HandleFunc("/delivery/unassign", deliveries.Unassign)
+func NewMux(couriers *CouriersHandler, deliveries *DeliveriesHandler) http.Handler {
+	r := mux.NewRouter()
 
-	mux.HandleFunc("/courier/", couriers.GetByID)
-	mux.HandleFunc("/couriers", couriers.List)
-	mux.HandleFunc("/courier", func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodPost:
-			couriers.Create(w, r)
-		case http.MethodPut:
-			couriers.Update(w, r)
-		default:
-			http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
-		}
-	})
+	r.HandleFunc("/ping", Ping).Methods(http.MethodGet)
+	r.HandleFunc("/healthcheck", Healthcheck).Methods(http.MethodHead)
 
-	return mux
+	r.HandleFunc("/delivery/assign", deliveries.Assign).Methods(http.MethodPost)
+	r.HandleFunc("/delivery/unassign", deliveries.Unassign).Methods(http.MethodPost)
+
+	r.HandleFunc("/couriers", couriers.List).Methods(http.MethodGet)
+
+	r.HandleFunc("/courier", couriers.Create).Methods(http.MethodPost)
+
+	r.HandleFunc("/courier", couriers.Update).Methods(http.MethodPut)
+
+	r.HandleFunc("/courier/{id}", couriers.GetByID).Methods(http.MethodGet)
+
+	return r
 }

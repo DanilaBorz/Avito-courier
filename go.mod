@@ -3,6 +3,7 @@ module service-courier
 go 1.25.3
 
 require (
+	github.com/gorilla/mux v1.8.1
 	github.com/jackc/pgerrcode v0.0.0-20250907135507-afb5586c32a6
 	github.com/jackc/pgx/v5 v5.7.6
 )

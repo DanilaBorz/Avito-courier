@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"service-courier/internal/apperr"
 	"service-courier/internal/domain"
@@ -140,6 +141,15 @@ func (s *couriersService) Update(
 }
 
 func (s *couriersService) update(ctx context.Context, p updateParams) (*domain.Courier, error) {
+	if p.name != nil {
+		v := strings.TrimSpace(*p.name)
+		p.name = &v
+	}
+
+	if p.phone != nil {
+		v := strings.TrimSpace(*p.phone)
+		p.phone = &v
+	}
 	if p.status != nil {
 		v, err := normalizeStatus(*p.status)
 		if err != nil {
