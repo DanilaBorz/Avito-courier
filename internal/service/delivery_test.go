@@ -3,502 +3,422 @@ package service
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"service-courier/internal/apperr"
 	"service-courier/internal/domain"
+	"service-courier/internal/service/mocks"
+
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
-type deliveryRepoMock struct {
-	createDeliveryAndMarkBusyFunc  func(ctx context.Context, courierID int64, orderID string, deadline time.Time) (domain.Delivery, error)
-	deleteDeliveryAndMarkAvailable func(ctx context.Context, orderID string) (int64, error)
-	getByOrderIDFunc               func(ctx context.Context, orderID string) (domain.Delivery, error)
-	releaseOverdueCouriersFunc     func(ctx context.Context, now time.Time) (int64, error)
-}
+func TestDeliveryService_Assign_OK(t *testing.T) {
+	ctx := context.Background()
 
-func (m *deliveryRepoMock) CreateDeliveryAndMarkBusy(ctx context.Context, courierID int64, orderID string, deadline time.Time) (domain.Delivery, error) {
-	if m.createDeliveryAndMarkBusyFunc == nil {
-		return domain.Delivery{}, errors.New("createDeliveryAndMarkBusyFunc not set")
+	couriersFinder := mocks.NewMockAvailableCourierFinder(t)
+	repo := mocks.NewMockDeliveryRepository(t)
+	factory := mocks.NewMockDeliveryFactory(t)
+
+	svc := NewDeliveryService(couriersFinder, repo, factory)
+
+	now := time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)
+
+	courier := domain.Courier{
+		ID:            10,
+		TransportType: domain.TransportScooter,
 	}
-	return m.createDeliveryAndMarkBusyFunc(ctx, courierID, orderID, deadline)
-}
 
-func (m *deliveryRepoMock) DeleteDeliveryAndMarkAvailable(ctx context.Context, orderID string) (int64, error) {
-	if m.deleteDeliveryAndMarkAvailable == nil {
-		return 0, errors.New("deleteDeliveryAndMarkAvailable not set")
+	couriersFinder.
+		On("FindLeastLoadedAvailable", mock.Anything, now).
+		Return(courier, nil)
+
+	deliveryBefore := domain.Delivery{
+		OrderID:   "ord-1",
+		CourierID: 10,
+		Deadline:  now.Add(30 * time.Minute),
 	}
-	return m.deleteDeliveryAndMarkAvailable(ctx, orderID)
-}
 
-func (m *deliveryRepoMock) GetByOrderID(ctx context.Context, orderID string) (domain.Delivery, error) {
-	if m.getByOrderIDFunc == nil {
-		return domain.Delivery{}, errors.New("getByOrderIDFunc not set")
-	}
-	return m.getByOrderIDFunc(ctx, orderID)
-}
+	factory.
+		On("Create", "ord-1", courier, now).
+		Return(deliveryBefore, nil)
 
-func (m *deliveryRepoMock) ReleaseOverdueCouriers(ctx context.Context, now time.Time) (int64, error) {
-	if m.releaseOverdueCouriersFunc == nil {
-		return 0, errors.New("releaseOverdueCouriersFunc not set")
-	}
-	return m.releaseOverdueCouriersFunc(ctx, now)
-}
+	deliveryAfter := deliveryBefore
+	deliveryAfter.ID = 123
 
-type availableCourierFinderMock struct {
-	findFunc func(ctx context.Context, now time.Time) (domain.Courier, error)
-}
+	repo.
+		On("CreateDeliveryAndMarkBusy",
+			mock.Anything,
+			int64(10),
+			"ord-1",
+			deliveryBefore.Deadline,
+		).
+		Return(deliveryAfter, nil)
 
-func (m *availableCourierFinderMock) FindLeastLoadedAvailable(ctx context.Context, now time.Time) (domain.Courier, error) {
-	if m.findFunc == nil {
-		return domain.Courier{}, errors.New("findFunc not set")
-	}
-	return m.findFunc(ctx, now)
-}
+	gotDelivery, gotCourier, err := svc.Assign(ctx, "ord-1", now)
 
-type deliveryFactoryMock struct {
-	createFunc func(orderID string, courier domain.Courier, now time.Time) (domain.Delivery, error)
-}
+	require.NoError(t, err)
+	require.Equal(t, deliveryAfter, gotDelivery)
+	require.Equal(t, courier, gotCourier)
 
-func (m *deliveryFactoryMock) Create(orderID string, courier domain.Courier, now time.Time) (domain.Delivery, error) {
-	if m.createFunc == nil {
-		return domain.Delivery{}, errors.New("createFunc not set")
-	}
-	return m.createFunc(orderID, courier, now)
+	couriersFinder.AssertExpectations(t)
+	factory.AssertExpectations(t)
+	repo.AssertExpectations(t)
 }
 
 func TestDeliveryService_Assign_EmptyOrderID(t *testing.T) {
-	t.Parallel()
+	ctx := context.Background()
 
-	svc := NewDeliveryService(
-		&availableCourierFinderMock{},
-		&deliveryRepoMock{},
-		&deliveryFactoryMock{},
-	)
+	couriersFinder := mocks.NewMockAvailableCourierFinder(t)
+	repo := mocks.NewMockDeliveryRepository(t)
+	factory := mocks.NewMockDeliveryFactory(t)
 
-	_, _, err := svc.Assign(context.Background(), "", time.Now())
-	if !errors.Is(err, apperr.ErrValidation) {
-		t.Fatalf("expected ErrValidation, got %v", err)
-	}
+	svc := NewDeliveryService(couriersFinder, repo, factory)
+
+	_, _, err := svc.Assign(ctx, "   ", time.Now())
+
+	require.ErrorIs(t, err, apperr.ErrValidation)
+
+	couriersFinder.AssertNotCalled(t, "FindLeastLoadedAvailable", mock.Anything, mock.Anything)
+	factory.AssertNotCalled(t, "Create", mock.Anything, mock.Anything, mock.Anything)
+	repo.AssertNotCalled(t, "CreateDeliveryAndMarkBusy", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
 
-func TestDeliveryService_Assign_NoAvailableCourier_Conflict(t *testing.T) {
-	t.Parallel()
+func TestDeliveryService_Assign_CourierNotFound(t *testing.T) {
+	ctx := context.Background()
 
-	couriers := &availableCourierFinderMock{
-		findFunc: func(ctx context.Context, now time.Time) (domain.Courier, error) {
-			return domain.Courier{}, apperr.ErrNotFound
-		},
-	}
-	svc := NewDeliveryService(
-		couriers,
-		&deliveryRepoMock{},
-		&deliveryFactoryMock{},
-	)
+	couriersFinder := mocks.NewMockAvailableCourierFinder(t)
+	repo := mocks.NewMockDeliveryRepository(t)
+	factory := mocks.NewMockDeliveryFactory(t)
 
-	_, _, err := svc.Assign(context.Background(), "order-1", time.Now())
-	if !errors.Is(err, apperr.ErrConflict) {
-		t.Fatalf("expected ErrConflict when no available courier, got %v", err)
-	}
-}
-
-func TestDeliveryService_Assign_FindCourierErrorWrapped(t *testing.T) {
-	t.Parallel()
-
-	couriers := &availableCourierFinderMock{
-		findFunc: func(ctx context.Context, now time.Time) (domain.Courier, error) {
-			return domain.Courier{}, errors.New("db failure")
-		},
-	}
-	svc := NewDeliveryService(
-		couriers,
-		&deliveryRepoMock{},
-		&deliveryFactoryMock{},
-	)
-
-	_, _, err := svc.Assign(context.Background(), "order-1", time.Now())
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-	if errors.Is(err, apperr.ErrConflict) || errors.Is(err, apperr.ErrValidation) {
-		t.Fatalf("unexpected typed error, got %v", err)
-	}
-}
-
-func TestDeliveryService_Assign_FactoryValidationError(t *testing.T) {
-	t.Parallel()
-
-	courier := domain.Courier{ID: 10}
-
-	couriers := &availableCourierFinderMock{
-		findFunc: func(ctx context.Context, now time.Time) (domain.Courier, error) {
-			return courier, nil
-		},
-	}
-	factory := &deliveryFactoryMock{
-		createFunc: func(orderID string, c domain.Courier, now time.Time) (domain.Delivery, error) {
-			return domain.Delivery{}, apperr.ErrValidation
-		},
-	}
-
-	svc := NewDeliveryService(
-		couriers,
-		&deliveryRepoMock{},
-		factory,
-	)
-
-	_, _, err := svc.Assign(context.Background(), "order-1", time.Now())
-	if !errors.Is(err, apperr.ErrValidation) {
-		t.Fatalf("expected ErrValidation from factory, got %v", err)
-	}
-}
-
-func TestDeliveryService_Assign_FactoryGenericErrorWrapped(t *testing.T) {
-	t.Parallel()
-
-	courier := domain.Courier{ID: 10}
-
-	couriers := &availableCourierFinderMock{
-		findFunc: func(ctx context.Context, now time.Time) (domain.Courier, error) {
-			return courier, nil
-		},
-	}
-	factory := &deliveryFactoryMock{
-		createFunc: func(orderID string, c domain.Courier, now time.Time) (domain.Delivery, error) {
-			return domain.Delivery{}, errors.New("time calc fail")
-		},
-	}
-
-	svc := NewDeliveryService(
-		couriers,
-		&deliveryRepoMock{},
-		factory,
-	)
-
-	_, _, err := svc.Assign(context.Background(), "order-1", time.Now())
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-	if errors.Is(err, apperr.ErrValidation) {
-		t.Fatalf("expected generic error wrap, got ErrValidation")
-	}
-}
-
-func TestDeliveryService_Assign_RepoConflict(t *testing.T) {
-	t.Parallel()
-
-	courier := domain.Courier{ID: 10}
-
-	couriers := &availableCourierFinderMock{
-		findFunc: func(ctx context.Context, now time.Time) (domain.Courier, error) {
-			return courier, nil
-		},
-	}
-	factory := &deliveryFactoryMock{
-		createFunc: func(orderID string, c domain.Courier, now time.Time) (domain.Delivery, error) {
-			return domain.Delivery{
-				OrderID:   orderID,
-				CourierID: c.ID,
-				Deadline:  now.Add(5 * time.Minute),
-			}, nil
-		},
-	}
-	repo := &deliveryRepoMock{
-		createDeliveryAndMarkBusyFunc: func(ctx context.Context, courierID int64, orderID string, deadline time.Time) (domain.Delivery, error) {
-			return domain.Delivery{}, apperr.ErrConflict
-		},
-	}
-
-	svc := NewDeliveryService(
-		couriers,
-		repo,
-		factory,
-	)
-
-	_, _, err := svc.Assign(context.Background(), "order-1", time.Now())
-	if !errors.Is(err, apperr.ErrConflict) {
-		t.Fatalf("expected ErrConflict from repo, got %v", err)
-	}
-}
-
-func TestDeliveryService_Assign_RepoGenericErrorWrapped(t *testing.T) {
-	t.Parallel()
+	svc := NewDeliveryService(couriersFinder, repo, factory)
 
 	now := time.Now()
 
-	courier := domain.Courier{ID: 10}
+	couriersFinder.
+		On("FindLeastLoadedAvailable", mock.Anything, now).
+		Return(domain.Courier{}, apperr.ErrNotFound)
 
-	couriers := &availableCourierFinderMock{
-		findFunc: func(ctx context.Context, n time.Time) (domain.Courier, error) {
-			return courier, nil
-		},
-	}
-	factory := &deliveryFactoryMock{
-		createFunc: func(orderID string, c domain.Courier, n time.Time) (domain.Delivery, error) {
-			return domain.Delivery{
-				OrderID:   orderID,
-				CourierID: c.ID,
-				Deadline:  now.Add(5 * time.Minute),
-			}, nil
-		},
-	}
-	repo := &deliveryRepoMock{
-		createDeliveryAndMarkBusyFunc: func(ctx context.Context, courierID int64, orderID string, deadline time.Time) (domain.Delivery, error) {
-			return domain.Delivery{}, errors.New("insert failed")
-		},
-	}
+	_, _, err := svc.Assign(ctx, "ord-1", now)
 
-	svc := NewDeliveryService(
-		couriers,
-		repo,
-		factory,
-	)
+	require.ErrorIs(t, err, apperr.ErrConflict)
 
-	_, _, err := svc.Assign(context.Background(), "order-1", now)
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-	if errors.Is(err, apperr.ErrConflict) || errors.Is(err, apperr.ErrValidation) {
-		t.Fatalf("expected generic error wrap, got typed error %v", err)
-	}
+	factory.AssertNotCalled(t, "Create", mock.Anything, mock.Anything, mock.Anything)
+	repo.AssertNotCalled(t, "CreateDeliveryAndMarkBusy", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+
+	couriersFinder.AssertExpectations(t)
 }
 
-func TestDeliveryService_Assign_Success(t *testing.T) {
-	t.Parallel()
+func TestDeliveryService_Assign_FinderError(t *testing.T) {
+	ctx := context.Background()
+
+	couriersFinder := mocks.NewMockAvailableCourierFinder(t)
+	repo := mocks.NewMockDeliveryRepository(t)
+	factory := mocks.NewMockDeliveryFactory(t)
+
+	svc := NewDeliveryService(couriersFinder, repo, factory)
+
+	now := time.Now()
+
+	couriersFinder.
+		On("FindLeastLoadedAvailable", mock.Anything, now).
+		Return(domain.Courier{}, errors.New("db down"))
+
+	_, _, err := svc.Assign(ctx, "ord-1", now)
+
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "find available courier")
+
+	factory.AssertNotCalled(t, "Create", mock.Anything, mock.Anything, mock.Anything)
+	repo.AssertNotCalled(t, "CreateDeliveryAndMarkBusy", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+
+	couriersFinder.AssertExpectations(t)
+}
+
+func TestDeliveryService_Assign_FactoryError(t *testing.T) {
+	ctx := context.Background()
+
+	couriersFinder := mocks.NewMockAvailableCourierFinder(t)
+	repo := mocks.NewMockDeliveryRepository(t)
+	factory := mocks.NewMockDeliveryFactory(t)
+
+	svc := NewDeliveryService(couriersFinder, repo, factory)
 
 	now := time.Now()
 
 	courier := domain.Courier{
 		ID:            10,
-		Name:          "Courier",
-		Status:        "available",
-		TransportType: domain.TransportCar,
+		TransportType: domain.TransportScooter,
 	}
-	builtDelivery := domain.Delivery{
-		ID:        1,
-		OrderID:   "order-1",
+
+	couriersFinder.
+		On("FindLeastLoadedAvailable", mock.Anything, now).
+		Return(courier, nil)
+
+	factory.
+		On("Create", "ord-1", courier, now).
+		Return(domain.Delivery{}, errors.New("bad factory"))
+
+	_, _, err := svc.Assign(ctx, "ord-1", now)
+
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "build delivery")
+
+	repo.AssertNotCalled(t, "CreateDeliveryAndMarkBusy", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+
+	couriersFinder.AssertExpectations(t)
+	factory.AssertExpectations(t)
+}
+
+func TestDeliveryService_Assign_RepoConflict(t *testing.T) {
+	ctx := context.Background()
+
+	couriersFinder := mocks.NewMockAvailableCourierFinder(t)
+	repo := mocks.NewMockDeliveryRepository(t)
+	factory := mocks.NewMockDeliveryFactory(t)
+
+	svc := NewDeliveryService(couriersFinder, repo, factory)
+
+	now := time.Now()
+
+	courier := domain.Courier{
+		ID:            10,
+		TransportType: domain.TransportScooter,
+	}
+
+	couriersFinder.
+		On("FindLeastLoadedAvailable", mock.Anything, now).
+		Return(courier, nil)
+
+	deliveryBefore := domain.Delivery{
+		OrderID:   "ord-1",
 		CourierID: courier.ID,
-		Deadline:  now.Add(5 * time.Minute),
+		Deadline:  now.Add(30 * time.Minute),
 	}
 
-	couriers := &availableCourierFinderMock{
-		findFunc: func(ctx context.Context, n time.Time) (domain.Courier, error) {
-			return courier, nil
-		},
-	}
-	factory := &deliveryFactoryMock{
-		createFunc: func(orderID string, c domain.Courier, n time.Time) (domain.Delivery, error) {
-			if orderID != "order-1" {
-				t.Fatalf("unexpected orderID in factory: %q", orderID)
-			}
-			if c.ID != courier.ID {
-				t.Fatalf("unexpected courier in factory: %+v", c)
-			}
-			return builtDelivery, nil
-		},
-	}
-	repo := &deliveryRepoMock{
-		createDeliveryAndMarkBusyFunc: func(ctx context.Context, courierID int64, orderID string, deadline time.Time) (domain.Delivery, error) {
-			if courierID != courier.ID {
-				t.Fatalf("unexpected courierID in repo: %d", courierID)
-			}
-			if orderID != builtDelivery.OrderID {
-				t.Fatalf("unexpected orderID in repo: %q", orderID)
-			}
-			if !deadline.Equal(builtDelivery.Deadline) {
-				t.Fatalf("unexpected deadline in repo: %v != %v", deadline, builtDelivery.Deadline)
-			}
-			return builtDelivery, nil
-		},
+	factory.
+		On("Create", "ord-1", courier, now).
+		Return(deliveryBefore, nil)
+
+	repo.
+		On("CreateDeliveryAndMarkBusy",
+			mock.Anything,
+			int64(courier.ID),
+			"ord-1",
+			deliveryBefore.Deadline,
+		).
+		Return(domain.Delivery{}, apperr.ErrConflict)
+
+	_, _, err := svc.Assign(ctx, "ord-1", now)
+
+	require.ErrorIs(t, err, apperr.ErrConflict)
+
+	couriersFinder.AssertExpectations(t)
+	factory.AssertExpectations(t)
+	repo.AssertExpectations(t)
+}
+
+func TestDeliveryService_Assign_RepoUnexpectedError(t *testing.T) {
+	ctx := context.Background()
+
+	couriersFinder := mocks.NewMockAvailableCourierFinder(t)
+	repo := mocks.NewMockDeliveryRepository(t)
+	factory := mocks.NewMockDeliveryFactory(t)
+
+	svc := NewDeliveryService(couriersFinder, repo, factory)
+
+	now := time.Now()
+
+	courier := domain.Courier{
+		ID:            10,
+		TransportType: domain.TransportScooter,
 	}
 
-	svc := NewDeliveryService(
-		couriers,
-		repo,
-		factory,
-	)
+	couriersFinder.
+		On("FindLeastLoadedAvailable", mock.Anything, now).
+		Return(courier, nil)
 
-	gotDelivery, gotCourier, err := svc.Assign(context.Background(), "order-1", now)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	deliveryBefore := domain.Delivery{
+		OrderID:   "ord-1",
+		CourierID: courier.ID,
+		Deadline:  now.Add(30 * time.Minute),
 	}
 
-	if gotCourier.ID != courier.ID {
-		t.Fatalf("unexpected courier: %+v", gotCourier)
-	}
-	if gotDelivery != builtDelivery {
-		t.Fatalf("unexpected delivery: %+v", gotDelivery)
-	}
+	factory.
+		On("Create", "ord-1", courier, now).
+		Return(deliveryBefore, nil)
+
+	repo.
+		On("CreateDeliveryAndMarkBusy",
+			mock.Anything,
+			int64(courier.ID),
+			"ord-1",
+			deliveryBefore.Deadline,
+		).
+		Return(domain.Delivery{}, errors.New("db down"))
+
+	_, _, err := svc.Assign(ctx, "ord-1", now)
+
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "assign delivery")
+
+	couriersFinder.AssertExpectations(t)
+	factory.AssertExpectations(t)
+	repo.AssertExpectations(t)
+}
+
+func TestDeliveryService_Unassign_OK(t *testing.T) {
+	ctx := context.Background()
+
+	couriersFinder := mocks.NewMockAvailableCourierFinder(t)
+	repo := mocks.NewMockDeliveryRepository(t)
+	factory := mocks.NewMockDeliveryFactory(t)
+
+	svc := NewDeliveryService(couriersFinder, repo, factory)
+
+	repo.
+		On("DeleteDeliveryAndMarkAvailable",
+			mock.Anything,
+			"ord-1",
+		).
+		Return(int64(42), nil)
+
+	courierID, err := svc.Unassign(ctx, "ord-1")
+
+	require.NoError(t, err)
+	require.EqualValues(t, 42, courierID)
+
+	repo.AssertExpectations(t)
 }
 
 func TestDeliveryService_Unassign_EmptyOrderID(t *testing.T) {
-	t.Parallel()
+	ctx := context.Background()
 
-	svc := NewDeliveryService(
-		&availableCourierFinderMock{},
-		&deliveryRepoMock{},
-		&deliveryFactoryMock{},
-	)
+	couriersFinder := mocks.NewMockAvailableCourierFinder(t)
+	repo := mocks.NewMockDeliveryRepository(t)
+	factory := mocks.NewMockDeliveryFactory(t)
 
-	_, err := svc.Unassign(context.Background(), "")
-	if !errors.Is(err, apperr.ErrValidation) {
-		t.Fatalf("expected ErrValidation, got %v", err)
-	}
+	svc := NewDeliveryService(couriersFinder, repo, factory)
+
+	courierID, err := svc.Unassign(ctx, "   ")
+
+	require.ErrorIs(t, err, apperr.ErrValidation)
+	require.EqualValues(t, 0, courierID)
+
+	repo.AssertNotCalled(t, "DeleteDeliveryAndMarkAvailable", mock.Anything, mock.Anything)
 }
 
-func TestDeliveryService_Unassign_NotFound(t *testing.T) {
-	t.Parallel()
+func TestDeliveryService_Unassign_RepoError(t *testing.T) {
+	ctx := context.Background()
 
-	repo := &deliveryRepoMock{
-		deleteDeliveryAndMarkAvailable: func(ctx context.Context, orderID string) (int64, error) {
-			return 0, apperr.ErrNotFound
-		},
-	}
+	couriersFinder := mocks.NewMockAvailableCourierFinder(t)
+	repo := mocks.NewMockDeliveryRepository(t)
+	factory := mocks.NewMockDeliveryFactory(t)
 
-	svc := NewDeliveryService(
-		&availableCourierFinderMock{},
-		repo,
-		&deliveryFactoryMock{},
-	)
+	svc := NewDeliveryService(couriersFinder, repo, factory)
 
-	_, err := svc.Unassign(context.Background(), "order-1")
-	if !errors.Is(err, apperr.ErrNotFound) {
-		t.Fatalf("expected ErrNotFound, got %v", err)
-	}
-}
+	repo.
+		On("DeleteDeliveryAndMarkAvailable",
+			mock.Anything,
+			"ord-1",
+		).
+		Return(int64(0), apperr.ErrNotFound)
 
-func TestDeliveryService_Unassign_GenericErrorWrapped(t *testing.T) {
-	t.Parallel()
+	courierID, err := svc.Unassign(ctx, "ord-1")
 
-	repo := &deliveryRepoMock{
-		deleteDeliveryAndMarkAvailable: func(ctx context.Context, orderID string) (int64, error) {
-			return 0, errors.New("delete failed")
-		},
-	}
+	require.Error(t, err)
+	require.ErrorIs(t, err, apperr.ErrNotFound)
+	require.Contains(t, err.Error(), "unassign delivery")
+	require.EqualValues(t, 0, courierID)
 
-	svc := NewDeliveryService(
-		&availableCourierFinderMock{},
-		repo,
-		&deliveryFactoryMock{},
-	)
-
-	_, err := svc.Unassign(context.Background(), "order-1")
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-	if errors.Is(err, apperr.ErrNotFound) || errors.Is(err, apperr.ErrValidation) {
-		t.Fatalf("expected generic error wrap, got typed error %v", err)
-	}
-}
-
-func TestDeliveryService_Unassign_Success(t *testing.T) {
-	t.Parallel()
-
-	repo := &deliveryRepoMock{
-		deleteDeliveryAndMarkAvailable: func(ctx context.Context, orderID string) (int64, error) {
-			if orderID != "order-1" {
-				t.Fatalf("unexpected orderID: %q", orderID)
-			}
-			return 777, nil
-		},
-	}
-
-	svc := NewDeliveryService(
-		&availableCourierFinderMock{},
-		repo,
-		&deliveryFactoryMock{},
-	)
-
-	courierID, err := svc.Unassign(context.Background(), "order-1")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if courierID != 777 {
-		t.Fatalf("unexpected courierID: %d", courierID)
-	}
+	repo.AssertExpectations(t)
 }
 
 func TestDeliveryService_StartOverdueWatcher_CallsRepo(t *testing.T) {
-
-	callCh := make(chan struct{}, 1)
-
-	repo := &deliveryRepoMock{
-		releaseOverdueCouriersFunc: func(ctx context.Context, now time.Time) (int64, error) {
-			select {
-			case callCh <- struct{}{}:
-			default:
-			}
-			return 0, nil
-		},
-	}
-
-	svc := NewDeliveryService(
-		&availableCourierFinderMock{},
-		repo,
-		&deliveryFactoryMock{},
-	)
-
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	svc.StartOverdueWatcher(ctx, 5*time.Millisecond)
+	couriersFinder := mocks.NewMockAvailableCourierFinder(t)
+	repo := mocks.NewMockDeliveryRepository(t)
+	factory := mocks.NewMockDeliveryFactory(t)
+
+	svc := NewDeliveryService(couriersFinder, repo, factory)
+
+	var calls int32
+
+	repo.
+		On("ReleaseOverdueCouriers",
+			mock.Anything,
+			mock.AnythingOfType("time.Time"),
+		).
+		Run(func(args mock.Arguments) {
+			atomic.AddInt32(&calls, 1)
+		}).
+		Return(int64(1), nil).
+		Maybe()
+
+	svc.StartOverdueWatcher(ctx, 2*time.Millisecond)
+
+	ok := make(chan struct{})
+	go func() {
+		for {
+			if atomic.LoadInt32(&calls) > 0 {
+				close(ok)
+				return
+			}
+			time.Sleep(1 * time.Millisecond)
+		}
+	}()
 
 	select {
-	case <-callCh:
+	case <-ok:
 	case <-time.After(200 * time.Millisecond):
-		t.Fatal("ReleaseOverdueCouriers was not called within timeout")
+		t.Fatalf("ReleaseOverdueCouriers was not called")
 	}
+
+	cancel()
+	repo.AssertExpectations(t)
 }
 
-func TestDeliveryService_StartOverdueWatcher_DefaultInterval_NoPanic(t *testing.T) {
-
-	repo := &deliveryRepoMock{
-		releaseOverdueCouriersFunc: func(ctx context.Context, now time.Time) (int64, error) {
-			return 0, nil
-		},
-	}
-
-	svc := NewDeliveryService(
-		&availableCourierFinderMock{},
-		repo,
-		&deliveryFactoryMock{},
-	)
-
+func TestDeliveryService_StartOverdueWatcher_RepoError(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+
+	couriersFinder := mocks.NewMockAvailableCourierFinder(t)
+	repo := mocks.NewMockDeliveryRepository(t)
+	factory := mocks.NewMockDeliveryFactory(t)
+
+	svc := NewDeliveryService(couriersFinder, repo, factory)
+
+	repo.
+		On("ReleaseOverdueCouriers",
+			mock.Anything,
+			mock.AnythingOfType("time.Time"),
+		).
+		Return(int64(0), errors.New("db down")).
+		Maybe()
+
+	svc.StartOverdueWatcher(ctx, 2*time.Millisecond)
+
+	time.Sleep(15 * time.Millisecond)
+	cancel()
+
+}
+
+func TestDeliveryService_StartOverdueWatcher_DefaultInterval(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	couriersFinder := mocks.NewMockAvailableCourierFinder(t)
+	repo := mocks.NewMockDeliveryRepository(t)
+	factory := mocks.NewMockDeliveryFactory(t)
+
+	svc := NewDeliveryService(couriersFinder, repo, factory)
 
 	svc.StartOverdueWatcher(ctx, 0)
 
-	time.Sleep(10 * time.Millisecond)
-}
-
-func TestDeliveryService_StartOverdueWatcher_LogsErrorOnRepoFailure(t *testing.T) {
-	callCh := make(chan struct{}, 1)
-
-	repo := &deliveryRepoMock{
-		releaseOverdueCouriersFunc: func(ctx context.Context, now time.Time) (int64, error) {
-			select {
-			case callCh <- struct{}{}:
-			default:
-			}
-			return 0, errors.New("some repo error")
-		},
-	}
-
-	svc := NewDeliveryService(
-		&availableCourierFinderMock{},
-		repo,
-		&deliveryFactoryMock{},
-	)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	svc.StartOverdueWatcher(ctx, 5*time.Millisecond)
-
-	select {
-	case <-callCh:
-	case <-time.After(200 * time.Millisecond):
-		t.Fatal("ReleaseOverdueCouriers not called with error within timeout")
-	}
+	time.Sleep(5 * time.Millisecond)
+	cancel()
 }

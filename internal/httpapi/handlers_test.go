@@ -5,63 +5,35 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
-func TestPing_WrongMethod(t *testing.T) {
-	req := httptest.NewRequest(http.MethodPost, "/ping", nil)
-	rr := httptest.NewRecorder()
-
-	Ping(rr, req)
-
-	if rr.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("expected %d, got %d", http.StatusMethodNotAllowed, rr.Code)
-	}
-}
-
-func TestPing_Success(t *testing.T) {
+func TestPing(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/ping", nil)
-	rr := httptest.NewRecorder()
+	w := httptest.NewRecorder()
 
-	Ping(rr, req)
+	Ping(w, req)
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("expected %d, got %d", http.StatusOK, rr.Code)
-	}
-	if ct := rr.Header().Get("Content-Type"); ct != "application/json" {
-		t.Fatalf("expected Content-Type application/json, got %q", ct)
-	}
-	var body struct {
-		Message string `json:"message"`
-	}
-	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
-		t.Fatalf("failed to unmarshal body: %v", err)
-	}
-	if body.Message != "pong" {
-		t.Fatalf("expected message 'pong', got %q", body.Message)
-	}
+	resp := w.Result()
+	defer resp.Body.Close()
+
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Equal(t, "application/json", resp.Header.Get("Content-Type"))
+
+	var body map[string]string
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+	require.Equal(t, "pong", body["message"])
 }
 
-func TestHealthcheck_WrongMethod(t *testing.T) {
-	req := httptest.NewRequest(http.MethodGet, "/healthcheck", nil)
-	rr := httptest.NewRecorder()
-
-	Healthcheck(rr, req)
-
-	if rr.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("expected %d, got %d", http.StatusMethodNotAllowed, rr.Code)
-	}
-}
-
-func TestHealthcheck_Success(t *testing.T) {
+func TestHealthcheck(t *testing.T) {
 	req := httptest.NewRequest(http.MethodHead, "/healthcheck", nil)
-	rr := httptest.NewRecorder()
+	w := httptest.NewRecorder()
 
-	Healthcheck(rr, req)
+	Healthcheck(w, req)
 
-	if rr.Code != http.StatusNoContent {
-		t.Fatalf("expected %d, got %d", http.StatusNoContent, rr.Code)
-	}
-	if rr.Body.Len() != 0 {
-		t.Fatalf("expected empty body, got %q", rr.Body.String())
-	}
+	resp := w.Result()
+	defer resp.Body.Close()
+
+	require.Equal(t, http.StatusNoContent, resp.StatusCode)
 }

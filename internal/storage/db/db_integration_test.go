@@ -68,13 +68,17 @@ func TestOpen_UnreachableHost(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	_, err := Open(ctx, dsn, 1)
+	pool, err := Open(ctx, dsn, 1)
 	if err == nil {
-		t.Fatal("expected error for unreachable host, got nil")
+		if pool != nil {
+			pool.Close()
+		}
+		t.Fatal("expected error when connecting to unreachable host, got nil")
 	}
 
-	if !strings.Contains(err.Error(), "ping db failed") &&
-		!strings.Contains(err.Error(), "connect") {
+	msg := err.Error()
+	if !strings.Contains(msg, "ping db failed after retries") &&
+		!strings.Contains(msg, "ping aborted") {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }

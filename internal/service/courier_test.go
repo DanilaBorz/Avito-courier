@@ -3,52 +3,20 @@ package service
 import (
 	"context"
 	"errors"
-	"testing"
-	"time"
-
 	"service-courier/internal/apperr"
 	"service-courier/internal/domain"
+	"service-courier/internal/service/mocks"
+	"testing"
+
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 )
 
-type courierRepoMock struct {
-	getCourierFunc           func(ctx context.Context, id int64) (domain.Courier, error)
-	listCouriersFunc         func(ctx context.Context) ([]domain.Courier, error)
-	createCourierFunc        func(ctx context.Context, c *domain.Courier) error
-	updateCourierPartialFunc func(ctx context.Context, id int64, name, phone, status, transportType *string) (*domain.Courier, error)
-}
+func TestCouriersService_GetByID_OK(t *testing.T) {
+	mockRepo := mocks.NewMockCourierRepository(t)
+	svc := NewCouriersService(mockRepo)
 
-func (m *courierRepoMock) GetCourier(ctx context.Context, id int64) (domain.Courier, error) {
-	if m.getCourierFunc == nil {
-		return domain.Courier{}, errors.New("getCourierFunc not set")
-	}
-	return m.getCourierFunc(ctx, id)
-}
-
-func (m *courierRepoMock) ListCouriers(ctx context.Context) ([]domain.Courier, error) {
-	if m.listCouriersFunc == nil {
-		return nil, errors.New("listCouriersFunc not set")
-	}
-	return m.listCouriersFunc(ctx)
-}
-
-func (m *courierRepoMock) CreateCourier(ctx context.Context, c *domain.Courier) error {
-	if m.createCourierFunc == nil {
-		return errors.New("createCourierFunc not set")
-	}
-	return m.createCourierFunc(ctx, c)
-}
-
-func (m *courierRepoMock) UpdateCourierPartial(ctx context.Context, id int64, name, phone, status, transportType *string) (*domain.Courier, error) {
-	if m.updateCourierPartialFunc == nil {
-		return nil, errors.New("updateCourierPartialFunc not set")
-	}
-	return m.updateCourierPartialFunc(ctx, id, name, phone, status, transportType)
-}
-
-func TestCouriersService_GetByID_Success(t *testing.T) {
-	t.Parallel()
-
-	want := domain.Courier{
+	expected := domain.Courier{
 		ID:            10,
 		Name:          "Антон",
 		Phone:         "+79990000011",
@@ -56,549 +24,391 @@ func TestCouriersService_GetByID_Success(t *testing.T) {
 		TransportType: domain.TransportScooter,
 	}
 
-	repo := &courierRepoMock{
-		getCourierFunc: func(ctx context.Context, id int64) (domain.Courier, error) {
-			if id != 10 {
-				t.Fatalf("unexpected id: %d", id)
-			}
-			return want, nil
-		},
-	}
-
-	svc := NewCouriersService(repo)
+	mockRepo.
+		On("GetCourier", mock.Anything, int64(10)).
+		Return(expected, nil)
 
 	got, err := svc.GetByID(context.Background(), 10)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if got != want {
-		t.Fatalf("unexpected courier:\nwant: %+v\ngot:  %+v", want, got)
-	}
+
+	require.NoError(t, err)
+	require.Equal(t, expected, got)
+	mockRepo.AssertExpectations(t)
 }
 
 func TestCouriersService_GetByID_NotFound(t *testing.T) {
-	t.Parallel()
+	mockRepo := mocks.NewMockCourierRepository(t)
+	svc := NewCouriersService(mockRepo)
 
-	repo := &courierRepoMock{
-		getCourierFunc: func(ctx context.Context, id int64) (domain.Courier, error) {
-			return domain.Courier{}, apperr.ErrNotFound
-		},
-	}
-	svc := NewCouriersService(repo)
+	mockRepo.
+		On("GetCourier", mock.Anything, int64(99)).
+		Return(domain.Courier{}, apperr.ErrNotFound)
 
-	_, err := svc.GetByID(context.Background(), 1)
-	if !errors.Is(err, apperr.ErrNotFound) {
-		t.Fatalf("expected ErrNotFound, got %v", err)
-	}
+	_, err := svc.GetByID(context.Background(), 99)
+
+	require.ErrorIs(t, err, apperr.ErrNotFound)
+	mockRepo.AssertExpectations(t)
 }
 
-func TestCouriersService_GetByID_RepoErrorWrapped(t *testing.T) {
-	t.Parallel()
+func TestCouriersService_GetByID_UnexpectedError(t *testing.T) {
+	mockRepo := mocks.NewMockCourierRepository(t)
+	svc := NewCouriersService(mockRepo)
 
-	repo := &courierRepoMock{
-		getCourierFunc: func(ctx context.Context, id int64) (domain.Courier, error) {
-			return domain.Courier{}, errors.New("db is down")
-		},
-	}
-	svc := NewCouriersService(repo)
+	mockRepo.
+		On("GetCourier", mock.Anything, int64(5)).
+		Return(domain.Courier{}, errors.New("db down"))
 
-	_, err := svc.GetByID(context.Background(), 1)
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-	if errors.Is(err, apperr.ErrNotFound) {
-		t.Fatalf("expected generic error, but got ErrNotFound")
-	}
+	_, err := svc.GetByID(context.Background(), 5)
+
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "get courier id=5")
+	mockRepo.AssertExpectations(t)
 }
 
-func TestCouriersService_List_Success(t *testing.T) {
-	t.Parallel()
+func TestCouriersService_List_OK(t *testing.T) {
+	mockRepo := mocks.NewMockCourierRepository(t)
+	svc := NewCouriersService(mockRepo)
 
-	want := []domain.Courier{
+	expected := []domain.Courier{
 		{ID: 1, Name: "A"},
 		{ID: 2, Name: "B"},
 	}
 
-	repo := &courierRepoMock{
-		listCouriersFunc: func(ctx context.Context) ([]domain.Courier, error) {
-			return want, nil
-		},
-	}
-	svc := NewCouriersService(repo)
+	mockRepo.
+		On("ListCouriers", mock.Anything).
+		Return(expected, nil)
 
 	got, err := svc.List(context.Background())
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(got) != len(want) {
-		t.Fatalf("unexpected len: want %d, got %d", len(want), len(got))
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("unexpected courier at %d: want %+v, got %+v", i, want[i], got[i])
-		}
-	}
+
+	require.NoError(t, err)
+	require.Equal(t, expected, got)
+	mockRepo.AssertExpectations(t)
 }
 
 func TestCouriersService_List_RepoError(t *testing.T) {
-	t.Parallel()
+	mockRepo := mocks.NewMockCourierRepository(t)
+	svc := NewCouriersService(mockRepo)
 
-	repo := &courierRepoMock{
-		listCouriersFunc: func(ctx context.Context) ([]domain.Courier, error) {
-			return nil, errors.New("db error")
-		},
-	}
-	svc := NewCouriersService(repo)
+	mockRepo.
+		On("ListCouriers", mock.Anything).
+		Return(nil, errors.New("db down"))
 
-	_, err := svc.List(context.Background())
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
+	got, err := svc.List(context.Background())
+
+	require.Error(t, err)
+	require.Nil(t, got)
+	require.Contains(t, err.Error(), "list couriers")
+	mockRepo.AssertExpectations(t)
 }
 
-func TestCouriersService_Create_Success(t *testing.T) {
-	t.Parallel()
+func TestCouriersService_Create_OK(t *testing.T) {
+	mockRepo := mocks.NewMockCourierRepository(t)
+	svc := NewCouriersService(mockRepo)
 
 	var created *domain.Courier
 
-	repo := &courierRepoMock{
-		createCourierFunc: func(ctx context.Context, c *domain.Courier) error {
+	mockRepo.
+		On("CreateCourier", mock.Anything, mock.AnythingOfType("*domain.Courier")).
+		Run(func(args mock.Arguments) {
+			c := args.Get(1).(*domain.Courier)
+			c.ID = 10
 			created = c
-			c.ID = 42
-			c.CreatedAt = time.Now()
-			c.UpdatedAt = c.CreatedAt
-			return nil
-		},
-	}
-	svc := NewCouriersService(repo)
-
-	c, err := svc.Create(
-		context.Background(),
-		"Антон",
-		"+79990000011",
-		"available",
-		"scooter",
-	)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if c.ID != 42 {
-		t.Fatalf("expected ID 42, got %d", c.ID)
-	}
-	if created == nil {
-		t.Fatal("expected CreateCourier to be called")
-	}
-	if created.Status != "available" {
-		t.Fatalf("expected normalized status 'available', got %q", created.Status)
-	}
-	if created.TransportType != domain.TransportScooter {
-		t.Fatalf("expected transport scooter, got %q", created.TransportType)
-	}
-}
-
-func TestCouriersService_Create_InvalidStatus(t *testing.T) {
-	t.Parallel()
-
-	repo := &courierRepoMock{
-		createCourierFunc: func(ctx context.Context, c *domain.Courier) error {
-			t.Fatal("CreateCourier must not be called on validation error")
-			return nil
-		},
-	}
-	svc := NewCouriersService(repo)
-
-	_, err := svc.Create(
-		context.Background(),
-		"Антон",
-		"+79990000011",
-		"bad_status",
-		"scooter",
-	)
-	if !errors.Is(err, apperr.ErrValidation) {
-		t.Fatalf("expected ErrValidation, got %v", err)
-	}
-}
-
-func TestCouriersService_Create_InvalidTransport(t *testing.T) {
-	t.Parallel()
-
-	repo := &courierRepoMock{
-		createCourierFunc: func(ctx context.Context, c *domain.Courier) error {
-			t.Fatal("CreateCourier must not be called on validation error")
-			return nil
-		},
-	}
-	svc := NewCouriersService(repo)
-
-	_, err := svc.Create(
-		context.Background(),
-		"Антон",
-		"+79990000011",
-		"available",
-		"rocket",
-	)
-	if !errors.Is(err, apperr.ErrValidation) {
-		t.Fatalf("expected ErrValidation, got %v", err)
-	}
-}
-
-func TestCouriersService_Create_RepoErrorWrapped(t *testing.T) {
-	t.Parallel()
-
-	repo := &courierRepoMock{
-		createCourierFunc: func(ctx context.Context, c *domain.Courier) error {
-			return errors.New("insert failed")
-		},
-	}
-	svc := NewCouriersService(repo)
-
-	_, err := svc.Create(
-		context.Background(),
-		"Антон",
-		"+79990000011",
-		"available",
-		"scooter",
-	)
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-	if errors.Is(err, apperr.ErrValidation) {
-		t.Fatalf("unexpected ErrValidation, want generic error")
-	}
-}
-
-func TestCouriersService_Update_Success(t *testing.T) {
-	t.Parallel()
-
-	repo := &courierRepoMock{
-		updateCourierPartialFunc: func(ctx context.Context, id int64, name, phone, status, transportType *string) (*domain.Courier, error) {
-			if id != 1 {
-				t.Fatalf("unexpected id: %d", id)
-			}
-			if name == nil || *name != "Новое имя" {
-				t.Fatalf("unexpected name: %#v", name)
-			}
-			if status == nil || *status != "paused" {
-				t.Fatalf("unexpected status: %#v", status)
-			}
-			c := &domain.Courier{
-				ID:            id,
-				Name:          *name,
-				Phone:         "+79990000011",
-				Status:        *status,
-				TransportType: domain.TransportOnFoot,
-			}
-			return c, nil
-		},
-	}
-	svc := NewCouriersService(repo)
-
-	name := " Новое имя "
-	status := "paused"
-
-	got, err := svc.Update(
-		context.Background(),
-		1,
-		&name,
-		nil,
-		&status,
-		nil,
-	)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if got.Name != "Новое имя" {
-		t.Fatalf("expected trimmed name 'Новое имя', got %q", got.Name)
-	}
-	if got.Status != "paused" {
-		t.Fatalf("unexpected status %q", got.Status)
-	}
-}
-
-func TestCouriersService_Update_NotFound(t *testing.T) {
-	t.Parallel()
-
-	repo := &courierRepoMock{
-		updateCourierPartialFunc: func(ctx context.Context, id int64, name, phone, status, transportType *string) (*domain.Courier, error) {
-			return nil, apperr.ErrNotFound
-		},
-	}
-	svc := NewCouriersService(repo)
-
-	name := "Имя"
-	_, err := svc.Update(context.Background(), 1, &name, nil, nil, nil)
-	if !errors.Is(err, apperr.ErrNotFound) {
-		t.Fatalf("expected ErrNotFound, got %v", err)
-	}
-}
-
-func TestCouriersService_Update_Conflict(t *testing.T) {
-	t.Parallel()
-
-	repo := &courierRepoMock{
-		updateCourierPartialFunc: func(ctx context.Context, id int64, name, phone, status, transportType *string) (*domain.Courier, error) {
-			return nil, apperr.ErrConflict
-		},
-	}
-	svc := NewCouriersService(repo)
-
-	name := "Имя"
-	_, err := svc.Update(context.Background(), 1, &name, nil, nil, nil)
-	if !errors.Is(err, apperr.ErrConflict) {
-		t.Fatalf("expected ErrConflict, got %v", err)
-	}
-}
-
-func TestCouriersService_Update_ValidationError(t *testing.T) {
-	t.Parallel()
-
-	repo := &courierRepoMock{
-		updateCourierPartialFunc: func(ctx context.Context, id int64, name, phone, status, transportType *string) (*domain.Courier, error) {
-			return nil, apperr.ErrValidation
-		},
-	}
-	svc := NewCouriersService(repo)
-
-	name := "Имя"
-	_, err := svc.Update(context.Background(), 1, &name, nil, nil, nil)
-	if !errors.Is(err, apperr.ErrValidation) {
-		t.Fatalf("expected ErrValidation, got %v", err)
-	}
-}
-
-func TestCouriersService_Update_RepoErrorWrapped(t *testing.T) {
-	t.Parallel()
-
-	repo := &courierRepoMock{
-		updateCourierPartialFunc: func(ctx context.Context, id int64, name, phone, status, transportType *string) (*domain.Courier, error) {
-			return nil, errors.New("db error")
-		},
-	}
-	svc := NewCouriersService(repo)
-
-	name := "Имя"
-	_, err := svc.Update(context.Background(), 1, &name, nil, nil, nil)
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-	if errors.Is(err, apperr.ErrNotFound) || errors.Is(err, apperr.ErrConflict) || errors.Is(err, apperr.ErrValidation) {
-		t.Fatalf("expected generic error, got %v", err)
-	}
-}
-
-func TestCouriersService_Update_TransportTypeSuccess(t *testing.T) {
-	t.Parallel()
-
-	repo := &courierRepoMock{
-		updateCourierPartialFunc: func(
-			ctx context.Context,
-			id int64,
-			name, phone, status, transportType *string,
-		) (*domain.Courier, error) {
-			if id != 1 {
-				t.Fatalf("unexpected id: %d", id)
-			}
-			if transportType == nil || *transportType != string(domain.TransportCar) {
-				t.Fatalf("unexpected transportType: %#v", transportType)
-			}
-
-			return &domain.Courier{
-				ID:            id,
-				Name:          "Имя",
-				Phone:         "+79990000011",
-				Status:        "available",
-				TransportType: domain.TransportCar,
-			}, nil
-		},
-	}
-
-	svc := NewCouriersService(repo)
-
-	transport := "car"
-
-	got, err := svc.Update(
-		context.Background(),
-		1,
-		nil,
-		nil,
-		nil,
-		&transport,
-	)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if got.TransportType != domain.TransportCar {
-		t.Fatalf("expected transport car, got %q", got.TransportType)
-	}
-}
-
-func TestCouriersService_Update_InvalidTransportType(t *testing.T) {
-	t.Parallel()
-
-	repo := &courierRepoMock{
-		updateCourierPartialFunc: func(
-			ctx context.Context,
-			id int64,
-			name, phone, status, transportType *string,
-		) (*domain.Courier, error) {
-			t.Fatal("UpdateCourierPartial must not be called on invalid transport_type")
-			return nil, nil
-		},
-	}
-
-	svc := NewCouriersService(repo)
-
-	transport := "invalid_transport"
-
-	_, err := svc.Update(
-		context.Background(),
-		1,
-		nil,
-		nil,
-		nil,
-		&transport,
-	)
-	if !errors.Is(err, apperr.ErrValidation) {
-		t.Fatalf("expected ErrValidation for invalid transport_type, got %v", err)
-	}
-}
-
-func TestCouriersService_Create_DefaultStatusAndTransport(t *testing.T) {
-	t.Parallel()
-
-	var created *domain.Courier
-
-	repo := &courierRepoMock{
-		createCourierFunc: func(ctx context.Context, c *domain.Courier) error {
-			created = c
-			return nil
-		},
-	}
-
-	svc := NewCouriersService(repo)
+		}).
+		Return(nil)
 
 	got, err := svc.Create(
 		context.Background(),
-		"Имя",
-		"+79990000011",
-		"",
-		"",
-	)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if created == nil {
-		t.Fatal("expected CreateCourier to be called")
-	}
-
-	if created.Status != "available" {
-		t.Fatalf("expected default status 'available', got %q", created.Status)
-	}
-	if created.TransportType != domain.TransportOnFoot {
-		t.Fatalf("expected default transport 'on_foot', got %q", created.TransportType)
-	}
-
-	if got.Status != "available" || got.TransportType != domain.TransportOnFoot {
-		t.Fatalf("service returned wrong defaults: %+v", got)
-	}
-}
-
-func TestCouriersService_Create_ConflictFromRepo(t *testing.T) {
-	t.Parallel()
-
-	repo := &courierRepoMock{
-		createCourierFunc: func(ctx context.Context, c *domain.Courier) error {
-			return apperr.ErrConflict
-		},
-	}
-
-	svc := NewCouriersService(repo)
-
-	_, err := svc.Create(
-		context.Background(),
-		"Имя",
+		"Антон",
 		"+79990000011",
 		"available",
 		"scooter",
 	)
-	if !errors.Is(err, apperr.ErrConflict) {
-		t.Fatalf("expected ErrConflict, got %v", err)
-	}
+
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	require.EqualValues(t, 10, got.ID)
+	require.Equal(t, "Антон", created.Name)
+	require.Equal(t, "+79990000011", created.Phone)
+	require.Equal(t, "available", created.Status)
+	require.Equal(t, domain.TransportScooter, created.TransportType)
+
+	mockRepo.AssertExpectations(t)
 }
 
-func TestCouriersService_Update_TrimPhone(t *testing.T) {
-	t.Parallel()
+func TestCouriersService_Create_InvalidStatus(t *testing.T) {
+	mockRepo := mocks.NewMockCourierRepository(t)
+	svc := NewCouriersService(mockRepo)
 
-	repo := &courierRepoMock{
-		updateCourierPartialFunc: func(
-			ctx context.Context,
-			id int64,
-			name, phone, status, transportType *string,
-		) (*domain.Courier, error) {
-			if phone == nil || *phone != "+79990000011" {
-				t.Fatalf("expected trimmed phone '+79990000011', got %#v", phone)
-			}
-			return &domain.Courier{
-				ID:            id,
-				Name:          "Имя",
-				Phone:         *phone,
-				Status:        "available",
-				TransportType: domain.TransportOnFoot,
-			}, nil
-		},
-	}
-
-	svc := NewCouriersService(repo)
-
-	phone := "  +79990000011  "
-
-	got, err := svc.Update(
+	_, err := svc.Create(
 		context.Background(),
-		1,
-		nil,
-		&phone,
-		nil,
-		nil,
+		"Антон",
+		"+79990000011",
+		"BAD_STATUS",
+		"scooter",
 	)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if got.Phone != "+79990000011" {
-		t.Fatalf("expected trimmed phone in result, got %q", got.Phone)
-	}
+
+	require.ErrorIs(t, err, apperr.ErrValidation)
+	mockRepo.AssertNotCalled(t, "CreateCourier")
 }
 
-func TestCouriersService_Update_InvalidStatus_NormalizeError(t *testing.T) {
-	t.Parallel()
+func TestCouriersService_Create_InvalidTransport(t *testing.T) {
+	mockRepo := mocks.NewMockCourierRepository(t)
+	svc := NewCouriersService(mockRepo)
 
-	repo := &courierRepoMock{
-		updateCourierPartialFunc: func(
-			ctx context.Context,
-			id int64,
-			name, phone, status, transportType *string,
-		) (*domain.Courier, error) {
-			t.Fatal("UpdateCourierPartial must not be called for invalid status")
-			return nil, nil
-		},
+	_, err := svc.Create(
+		context.Background(),
+		"Антон",
+		"+79990000011",
+		"available",
+		"helicopter",
+	)
+
+	require.ErrorIs(t, err, apperr.ErrValidation)
+	mockRepo.AssertNotCalled(t, "CreateCourier")
+}
+
+func TestCouriersService_Create_Conflict(t *testing.T) {
+	mockRepo := mocks.NewMockCourierRepository(t)
+	svc := NewCouriersService(mockRepo)
+
+	mockRepo.
+		On("CreateCourier", mock.Anything, mock.AnythingOfType("*domain.Courier")).
+		Return(apperr.ErrConflict)
+
+	_, err := svc.Create(
+		context.Background(),
+		"Антон",
+		"+79990000011",
+		"available",
+		"scooter",
+	)
+
+	require.ErrorIs(t, err, apperr.ErrConflict)
+	mockRepo.AssertExpectations(t)
+}
+
+func TestCouriersService_Create_UnexpectedError(t *testing.T) {
+	mockRepo := mocks.NewMockCourierRepository(t)
+	svc := NewCouriersService(mockRepo)
+
+	mockRepo.
+		On("CreateCourier", mock.Anything, mock.AnythingOfType("*domain.Courier")).
+		Return(errors.New("db down"))
+
+	_, err := svc.Create(
+		context.Background(),
+		"Антон",
+		"+79990000011",
+		"available",
+		"scooter",
+	)
+
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "create courier")
+	mockRepo.AssertExpectations(t)
+}
+
+func TestCouriersService_Update_OK(t *testing.T) {
+	mockRepo := mocks.NewMockCourierRepository(t)
+	svc := NewCouriersService(mockRepo)
+
+	name := "Антон"
+	phone := "+79990000011"
+	status := "available"
+	transport := "scooter"
+
+	result := &domain.Courier{
+		ID:            10,
+		Name:          "Антон",
+		Phone:         "+79990000011",
+		Status:        "available",
+		TransportType: domain.TransportScooter,
 	}
 
-	svc := NewCouriersService(repo)
+	mockRepo.
+		On("UpdateCourierPartial",
+			mock.Anything,
+			int64(10), &name, &phone, &status, &transport,
+		).
+		Return(result, nil)
 
-	badStatus := "bad_status"
+	got, err := svc.Update(context.Background(), 10, &name, &phone, &status, &transport)
+
+	require.NoError(t, err)
+	require.Equal(t, result, got)
+	mockRepo.AssertExpectations(t)
+}
+
+func TestCouriersService_Update_Trim(t *testing.T) {
+	mockRepo := mocks.NewMockCourierRepository(t)
+	svc := NewCouriersService(mockRepo)
+
+	nameIn := "   Антон   "
+	phoneIn := "   +79990000011   "
+	status := "available"
+	transport := "scooter"
+
+	nameOut := "Антон"
+	phoneOut := "+79990000011"
+
+	expected := &domain.Courier{
+		ID:            10,
+		Name:          nameOut,
+		Phone:         phoneOut,
+		Status:        status,
+		TransportType: domain.TransportScooter,
+	}
+
+	mockRepo.
+		On("UpdateCourierPartial",
+			mock.Anything,
+			int64(10),
+			&nameOut, &phoneOut, &status, &transport,
+		).
+		Return(expected, nil)
+
+	got, err := svc.Update(context.Background(), 10, &nameIn, &phoneIn, &status, &transport)
+
+	require.NoError(t, err)
+	require.Equal(t, expected, got)
+	mockRepo.AssertExpectations(t)
+}
+
+func TestCouriersService_Update_InvalidStatus(t *testing.T) {
+	mockRepo := mocks.NewMockCourierRepository(t)
+	svc := NewCouriersService(mockRepo)
+
+	invalidStatus := "sleeping"
 
 	_, err := svc.Update(
 		context.Background(),
-		1,
-		nil,
-		nil,
-		&badStatus,
+		10,
+		nil, nil,
+		&invalidStatus,
 		nil,
 	)
-	if !errors.Is(err, apperr.ErrValidation) {
-		t.Fatalf("expected ErrValidation, got %v", err)
-	}
+
+	require.ErrorIs(t, err, apperr.ErrValidation)
+	mockRepo.AssertNotCalled(t, "UpdateCourierPartial")
+}
+
+func TestCouriersService_Update_InvalidTransport(t *testing.T) {
+	mockRepo := mocks.NewMockCourierRepository(t)
+	svc := NewCouriersService(mockRepo)
+
+	transport := "dragon"
+
+	_, err := svc.Update(
+		context.Background(),
+		10,
+		nil, nil, nil,
+		&transport,
+	)
+
+	require.ErrorIs(t, err, apperr.ErrValidation)
+	mockRepo.AssertNotCalled(t, "UpdateCourierPartial")
+}
+
+func TestCouriersService_Update_NotFound(t *testing.T) {
+	mockRepo := mocks.NewMockCourierRepository(t)
+	svc := NewCouriersService(mockRepo)
+
+	name := "Антон"
+
+	mockRepo.
+		On("UpdateCourierPartial",
+			mock.Anything,
+			int64(777),
+			mock.Anything,
+			mock.Anything,
+			mock.Anything,
+			mock.Anything,
+		).
+		Return((*domain.Courier)(nil), apperr.ErrNotFound)
+
+	_, err := svc.Update(context.Background(), 777, &name, nil, nil, nil)
+
+	require.ErrorIs(t, err, apperr.ErrNotFound)
+	mockRepo.AssertExpectations(t)
+}
+
+func TestCouriersService_Update_Conflict(t *testing.T) {
+	mockRepo := mocks.NewMockCourierRepository(t)
+	svc := NewCouriersService(mockRepo)
+
+	phone := "+79990000012"
+
+	mockRepo.
+		On("UpdateCourierPartial",
+			mock.Anything,
+			int64(10),
+			mock.Anything,
+			mock.Anything,
+			mock.Anything,
+			mock.Anything,
+		).
+		Return((*domain.Courier)(nil), apperr.ErrConflict)
+
+	_, err := svc.Update(context.Background(), 10, nil, &phone, nil, nil)
+
+	require.ErrorIs(t, err, apperr.ErrConflict)
+	mockRepo.AssertExpectations(t)
+}
+
+func TestCouriersService_Update_RepoValidationError(t *testing.T) {
+	mockRepo := mocks.NewMockCourierRepository(t)
+	svc := NewCouriersService(mockRepo)
+
+	name := "Антон"
+
+	mockRepo.
+		On("UpdateCourierPartial",
+			mock.Anything,
+			int64(10),
+			mock.Anything,
+			mock.Anything,
+			mock.Anything,
+			mock.Anything,
+		).
+		Return((*domain.Courier)(nil), apperr.ErrValidation)
+
+	_, err := svc.Update(context.Background(), 10, &name, nil, nil, nil)
+
+	require.ErrorIs(t, err, apperr.ErrValidation)
+	mockRepo.AssertExpectations(t)
+}
+
+func TestCouriersService_Update_UnexpectedError(t *testing.T) {
+	mockRepo := mocks.NewMockCourierRepository(t)
+	svc := NewCouriersService(mockRepo)
+
+	name := "Антон"
+
+	mockRepo.
+		On("UpdateCourierPartial",
+			mock.Anything,
+			int64(10),
+			mock.Anything,
+			mock.Anything,
+			mock.Anything,
+			mock.Anything,
+		).
+		Return((*domain.Courier)(nil), errors.New("db down"))
+
+	_, err := svc.Update(context.Background(), 10, &name, nil, nil, nil)
+
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "update courier id=10")
+	mockRepo.AssertExpectations(t)
+}
+
+func TestNormalizeStatus_Default(t *testing.T) {
+	out, err := normalizeStatus("")
+	require.NoError(t, err)
+	require.Equal(t, "available", out)
+}
+
+func TestNormalizeTransport_Default(t *testing.T) {
+	out, err := normalizeTransportType("")
+	require.NoError(t, err)
+	require.Equal(t, "on_foot", out)
 }

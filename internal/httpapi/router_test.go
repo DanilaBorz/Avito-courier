@@ -4,20 +4,30 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"service-courier/internal/httpapi/couriers"
+	"service-courier/internal/httpapi/deliveries"
+	"service-courier/internal/service/mocks"
+
+	"github.com/stretchr/testify/require"
 )
 
-func TestNewMux_RegistersRoutesAndHandlesPing(t *testing.T) {
-	couriersHandler := NewCouriersHandler(&couriersUsecaseMock{})
-	deliveriesHandler := NewDeliveriesHandler(&deliveryUsecaseMock{})
+func TestNewMux_PingRoute(t *testing.T) {
+	couriersUC := mocks.NewCouriersUsecase(t)
+	deliveriesUC := mocks.NewDeliveryUsecase(t)
+
+	couriersHandler := couriers.NewCouriersHandler(couriersUC)
+	deliveriesHandler := deliveries.NewDeliveriesHandler(deliveriesUC)
 
 	mux := NewMux(couriersHandler, deliveriesHandler)
 
-	rr := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/ping", nil)
+	w := httptest.NewRecorder()
 
-	mux.ServeHTTP(rr, req)
+	mux.ServeHTTP(w, req)
 
-	if rr.Code != http.StatusOK {
-		t.Fatalf("expected %d, got %d", http.StatusOK, rr.Code)
-	}
+	resp := w.Result()
+	defer resp.Body.Close()
+
+	require.Equal(t, http.StatusOK, resp.StatusCode)
 }

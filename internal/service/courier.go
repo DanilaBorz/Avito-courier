@@ -10,6 +10,9 @@ import (
 	"service-courier/internal/domain"
 )
 
+//go:generate mockery --name=CouriersUsecase --output=./mocks --outpkg=mocks
+//go:generate mockery --name=courierRepository --output=./mocks --outpkg=mocks --filename=MockCourierRepository.go --structname=MockCourierRepository
+
 type CouriersUsecase interface {
 	GetByID(ctx context.Context, id int64) (domain.Courier, error)
 	List(ctx context.Context) ([]domain.Courier, error)
@@ -28,7 +31,7 @@ type couriersService struct {
 	repo courierRepository
 }
 
-func NewCouriersService(repo courierRepository) *couriersService {
+func NewCouriersService(repo courierRepository) CouriersUsecase {
 	return &couriersService{repo: repo}
 }
 

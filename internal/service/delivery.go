@@ -5,11 +5,22 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"service-courier/internal/apperr"
 	"service-courier/internal/domain"
 )
+
+//go:generate mockery --name=DeliveryUsecase --output=./mocks --outpkg=mocks
+//go:generate mockery --name=deliveryRepository --output=./mocks --outpkg=mocks --filename=MockDeliveryRepository.go --structname=MockDeliveryRepository
+//go:generate mockery --name=availableCourierFinder --output=./mocks --outpkg=mocks --filename=MockAvailableCourierFinder.go --structname=MockAvailableCourierFinder
+
+type DeliveryUsecase interface {
+	Assign(ctx context.Context, orderID string, now time.Time) (domain.Delivery, domain.Courier, error)
+	Unassign(ctx context.Context, orderID string) (int64, error)
+	StartOverdueWatcher(ctx context.Context, interval time.Duration)
+}
 
 type deliveryRepository interface {
 	CreateDeliveryAndMarkBusy(ctx context.Context, courierID int64, orderID string, deadline time.Time) (domain.Delivery, error)
@@ -20,12 +31,6 @@ type deliveryRepository interface {
 
 type availableCourierFinder interface {
 	FindLeastLoadedAvailable(ctx context.Context, now time.Time) (domain.Courier, error)
-}
-
-type DeliveryUsecase interface {
-	Assign(ctx context.Context, orderID string, now time.Time) (domain.Delivery, domain.Courier, error)
-	Unassign(ctx context.Context, orderID string) (int64, error)
-	StartOverdueWatcher(ctx context.Context, interval time.Duration)
 }
 
 type deliveryService struct {
@@ -46,9 +51,16 @@ func NewDeliveryService(
 	}
 }
 
+func validateInput(orderID string) error {
+	if strings.TrimSpace(orderID) == "" {
+		return apperr.ErrValidation
+	}
+	return nil
+}
+
 func (s *deliveryService) Assign(ctx context.Context, orderID string, now time.Time) (domain.Delivery, domain.Courier, error) {
-	if orderID == "" {
-		return domain.Delivery{}, domain.Courier{}, apperr.ErrValidation
+	if err := validateInput(orderID); err != nil {
+		return domain.Delivery{}, domain.Courier{}, err
 	}
 
 	c, err := s.couriers.FindLeastLoadedAvailable(ctx, now)
@@ -61,9 +73,6 @@ func (s *deliveryService) Assign(ctx context.Context, orderID string, now time.T
 
 	d, err := s.factory.Create(orderID, c, now)
 	if err != nil {
-		if errors.Is(err, apperr.ErrValidation) {
-			return domain.Delivery{}, domain.Courier{}, err
-		}
 		return domain.Delivery{}, domain.Courier{}, fmt.Errorf("build delivery: %w", err)
 	}
 
@@ -79,23 +88,23 @@ func (s *deliveryService) Assign(ctx context.Context, orderID string, now time.T
 }
 
 func (s *deliveryService) Unassign(ctx context.Context, orderID string) (int64, error) {
-	if orderID == "" {
-		return 0, apperr.ErrValidation
+	if err := validateInput(orderID); err != nil {
+		return 0, err
 	}
 
 	courierID, err := s.repo.DeleteDeliveryAndMarkAvailable(ctx, orderID)
 	if err != nil {
-		if errors.Is(err, apperr.ErrNotFound) {
-			return 0, err
-		}
 		return 0, fmt.Errorf("unassign delivery: %w", err)
 	}
+
 	return courierID, nil
 }
 
 func (s *deliveryService) StartOverdueWatcher(ctx context.Context, interval time.Duration) {
+	const defaultInterval = 10 * time.Second
+
 	if interval <= 0 {
-		interval = 10 * time.Second
+		interval = defaultInterval
 	}
 
 	go func() {

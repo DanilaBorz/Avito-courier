@@ -2,249 +2,202 @@ package config
 
 import (
 	"flag"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
-
-func withFlagSet(fn func()) {
-	old := flag.CommandLine
-	flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
-	defer func() { flag.CommandLine = old }()
-	fn()
-}
-
-func withEnv(key, value string, fn func()) {
-	old, had := os.LookupEnv(key)
-	if value == "" {
-		_ = os.Unsetenv(key)
-	} else {
-		_ = os.Setenv(key, value)
-	}
-	defer func() {
-		if had {
-			_ = os.Setenv(key, old)
-		} else {
-			_ = os.Unsetenv(key)
-		}
-	}()
-	fn()
-}
-
-func withEnvs(envs map[string]string, fn func()) {
-	type prev struct {
-		val string
-		had bool
-	}
-
-	prevs := make(map[string]prev, len(envs))
-
-	for k, v := range envs {
-		val, had := os.LookupEnv(k)
-		prevs[k] = prev{val: val, had: had}
-
-		if v == "" {
-			_ = os.Unsetenv(k)
-		} else {
-			_ = os.Setenv(k, v)
-		}
-	}
-
-	defer func() {
-		for k, p := range prevs {
-			if p.had {
-				_ = os.Setenv(k, p.val)
-			} else {
-				_ = os.Unsetenv(k)
-			}
-		}
-	}()
-
-	fn()
-}
-
-func Test_getenvFirst(t *testing.T) {
-	withEnv("TEST_ENV1", "", func() {
-		withEnv("TEST_ENV2", "", func() {
-			got := getenvFirst([]string{"TEST_ENV1", "TEST_ENV2"}, "default")
-			if got != "default" {
-				t.Fatalf("expected default, got %q", got)
-			}
-		})
-	})
-
-	withEnv("TEST_ENV1", "", func() {
-		withEnv("TEST_ENV2", " value2 ", func() {
-			got := getenvFirst([]string{"TEST_ENV1", "TEST_ENV2"}, "default")
-			if got != "value2" {
-				t.Fatalf("expected trimmed value2, got %q", got)
-			}
-		})
-	})
-}
-
-func Test_readDeliveryCheckInterval_DefaultWhenUnset(t *testing.T) {
-	withEnv("DELIVERY_CHECK_INTERVAL", "", func() {
-		d := readDeliveryCheckInterval()
-		if d != 10*time.Second {
-			t.Fatalf("expected default 10s, got %s", d)
-		}
-	})
-}
-
-func Test_readDeliveryCheckInterval_ValidValue(t *testing.T) {
-	withEnv("DELIVERY_CHECK_INTERVAL", "2s", func() {
-		d := readDeliveryCheckInterval()
-		if d != 2*time.Second {
-			t.Fatalf("expected 2s, got %s", d)
-		}
-	})
-}
-
-func Test_readDeliveryCheckInterval_InvalidOrNonPositiveUsesDefault(t *testing.T) {
-	tests := []string{"abc", "0s", "-1s"}
-	for _, val := range tests {
-		val := val
-		t.Run(val, func(t *testing.T) {
-			withEnv("DELIVERY_CHECK_INTERVAL", val, func() {
-				d := readDeliveryCheckInterval()
-				if d != 10*time.Second {
-					t.Fatalf("for %q expected default 10s, got %s", val, d)
-				}
-			})
-		})
-	}
-}
-
-func Test_loadDotEnv_SetsEnvIfNotExists(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, ".env.test")
-
-	content := "KEY1=value1\n" +
-		" # comment\n" +
-		"KEY2 = \" value2 \"\n" +
-		"INVALID_LINE\n"
-
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatalf("write temp env: %v", err)
-	}
-
-	_ = os.Unsetenv("KEY1")
-	_ = os.Unsetenv("KEY2")
-
-	if err := loadDotEnv(path); err != nil {
-		t.Fatalf("loadDotEnv returned error: %v", err)
-	}
-
-	if got := os.Getenv("KEY1"); got != "value1" {
-		t.Fatalf("KEY1: expected %q, got %q", "value1", got)
-	}
-	if got := os.Getenv("KEY2"); got != " value2 " {
-		t.Fatalf("KEY2: expected %q, got %q", " value2 ", got)
-	}
-}
-
-func Test_Load_InvalidPortFromEnv(t *testing.T) {
-	withFlagSet(func() {
-		withEnvs(map[string]string{
-			"PORT": "not-a-number",
-		}, func() {
-			os.Args = []string{"test"}
-			_, err := Load()
-			if err == nil {
-				t.Fatal("expected error for invalid PORT, got nil")
-			}
-		})
-	})
-}
 
 func TestConfig_PGURL(t *testing.T) {
 	cfg := Config{
-		DBHost:    "dbhost",
-		DBPort:    "5432",
-		DBName:    "dbname",
+		DBHost:    "db.example.com",
+		DBPort:    "15432",
+		DBName:    "mydb",
 		DBUser:    "user",
 		DBPass:    "pass",
-		DBSSLMode: "disable",
+		DBSSLMode: "require",
 	}
 
-	got := cfg.PGURL()
-	want := "postgres://user:pass@dbhost:5432/dbname?sslmode=disable"
-	if got != want {
-		t.Fatalf("PGURL: expected %q, got %q", want, got)
-	}
+	url := cfg.PGURL()
+
+	require.Equal(
+		t,
+		"postgres://user:pass@db.example.com:15432/mydb?sslmode=require",
+		url,
+	)
 }
 
-func Test_Load_DefaultPortAndDBDefaults(t *testing.T) {
-	withFlagSet(func() {
-		withEnvs(map[string]string{
-			"PORT": "",
+func TestCopyIfEmpty(t *testing.T) {
+	t.Setenv("SOURCE_VAR", "  value-from-source  ")
+	t.Setenv("TARGET_VAR", "")
 
-			"DB_HOST":           "",
-			"POSTGRES_HOST":     "",
-			"DB_PORT":           "",
-			"POSTGRES_PORT":     "",
-			"DB_NAME":           "",
-			"POSTGRES_DB":       "",
-			"DB_USER":           "",
-			"POSTGRES_USER":     "",
-			"DB_PASSWORD":       "",
-			"POSTGRES_PASSWORD": "",
-			"DB_SSLMODE":        "",
-			"POSTGRES_SSLMODE":  "",
-		}, func() {
-			os.Args = []string{"test"}
+	copyIfEmpty("TARGET_VAR", "SOURCE_VAR")
 
-			cfg, err := Load()
-			if err != nil {
-				t.Fatalf("Load returned error: %v", err)
-			}
+	require.Equal(t, "value-from-source", os.Getenv("TARGET_VAR"))
 
-			if cfg.Port != "8080" {
-				t.Fatalf("expected default port 8080, got %q", cfg.Port)
-			}
-			if cfg.DBHost != "localhost" ||
-				cfg.DBPort != "5432" ||
-				cfg.DBName != "test_db" ||
-				cfg.DBUser != "" ||
-				cfg.DBPass != "" ||
-				cfg.DBSSLMode != "disable" {
-				t.Fatalf("unexpected DB defaults: %+v", cfg)
-			}
-		})
-	})
+	t.Setenv("SOURCE_VAR2", "new-value")
+	t.Setenv("TARGET_VAR2", "existing")
+
+	copyIfEmpty("TARGET_VAR2", "SOURCE_VAR2")
+
+	require.Equal(t, "existing", os.Getenv("TARGET_VAR2"))
 }
 
-func Test_Load_PortFlagOverridesEnv(t *testing.T) {
-	withFlagSet(func() {
-		withEnvs(map[string]string{
-			"PORT": "1234",
-		}, func() {
-			os.Args = []string{"test", "-port", "9000"}
+func TestNormalizeDBEnvAliases(t *testing.T) {
+	t.Setenv("POSTGRES_HOST", "pg-host")
+	t.Setenv("POSTGRES_PORT", "15432")
+	t.Setenv("POSTGRES_DB", "pgdb")
+	t.Setenv("POSTGRES_USER", "pguser")
+	t.Setenv("POSTGRES_PASSWORD", "pgpass")
+	t.Setenv("POSTGRES_SSLMODE", "require")
 
-			cfg, err := Load()
-			if err != nil {
-				t.Fatalf("Load returned error: %v", err)
-			}
+	normalizeDBEnvAliases()
 
-			if cfg.Port != "9000" {
-				t.Fatalf("expected port from flag 9000, got %q", cfg.Port)
-			}
-		})
-	})
+	require.Equal(t, "pg-host", os.Getenv("DB_HOST"))
+	require.Equal(t, "15432", os.Getenv("DB_PORT"))
+	require.Equal(t, "pgdb", os.Getenv("DB_NAME"))
+	require.Equal(t, "pguser", os.Getenv("DB_USER"))
+	require.Equal(t, "pgpass", os.Getenv("DB_PASSWORD"))
+	require.Equal(t, "require", os.Getenv("DB_SSLMODE"))
+
+	t.Setenv("DB_HOST", "direct-host")
+	t.Setenv("POSTGRES_HOST", "should-not-overwrite")
+
+	normalizeDBEnvAliases()
+
+	require.Equal(t, "direct-host", os.Getenv("DB_HOST"))
 }
 
-func Test_loadDotEnv_SetenvErrorLogsWarning(t *testing.T) {
+func TestLoadDotEnv_Success(t *testing.T) {
 	dir := t.TempDir()
-	path := filepath.Join(dir, ".env.bad")
+	envPath := filepath.Join(dir, ".env")
 
-	line := []byte{'B', 'A', 'D', 0, 'K', 'E', 'Y', '=', 'v', 'a', 'l', '\n'}
-	if err := os.WriteFile(path, line, 0o600); err != nil {
-		t.Fatalf("write temp env: %v", err)
-	}
+	content := `
+# comment
+EMPTY_LINE=
 
-	if err := loadDotEnv(path); err != nil {
-		t.Fatalf("loadDotEnv returned error: %v", err)
-	}
+FOO=bar
+BAR = baz
+QUOTED="with spaces"
+# уже существующие не должны перезаписываться
+EXISTING=from-env
+BAD_LINE_NO_EQ
+`
+
+	require.NoError(t, os.WriteFile(envPath, []byte(content), 0o644))
+
+	t.Setenv("EXISTING", "from-env")
+
+	err := loadDotEnv(envPath)
+	require.NoError(t, err)
+
+	require.Equal(t, "bar", os.Getenv("FOO"))
+	require.Equal(t, "baz", os.Getenv("BAR"))
+	require.Equal(t, "with spaces", os.Getenv("QUOTED"))
+	require.Equal(t, "from-env", os.Getenv("EXISTING"))
+}
+
+func TestLoadDotEnv_FileNotFound(t *testing.T) {
+	err := loadDotEnv("this-file-does-not-exist.env")
+	require.Error(t, err)
+}
+
+func resetFlags() {
+	flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
+	flag.CommandLine.SetOutput(io.Discard)
+}
+
+func TestLoad_OK_WithAliases(t *testing.T) {
+	resetFlags()
+	os.Args = []string{"test"}
+
+	t.Setenv("POSTGRES_HOST", "pg-host")
+	t.Setenv("POSTGRES_PORT", "15432")
+	t.Setenv("POSTGRES_DB", "pgdb")
+	t.Setenv("POSTGRES_USER", "pguser")
+	t.Setenv("POSTGRES_PASSWORD", "pgpass")
+	t.Setenv("POSTGRES_SSLMODE", "require")
+
+	cfg, err := Load()
+	require.NoError(t, err)
+
+	require.Equal(t, "8080", cfg.Port)
+	require.Equal(t, "pg-host", cfg.DBHost)
+	require.Equal(t, "15432", cfg.DBPort)
+	require.Equal(t, "pgdb", cfg.DBName)
+	require.Equal(t, "pguser", cfg.DBUser)
+	require.Equal(t, "pgpass", cfg.DBPass)
+	require.Equal(t, "require", cfg.DBSSLMode)
+	require.Equal(t, 10*time.Second, cfg.DeliveryCheckInterval)
+}
+
+func TestLoad_FlagPortOverridesEnv(t *testing.T) {
+	resetFlags()
+	os.Args = []string{"test", "-port=9001"}
+
+	t.Setenv("DB_HOST", "localhost")
+	t.Setenv("DB_PORT", "5432")
+	t.Setenv("DB_NAME", "test_db")
+	t.Setenv("DB_USER", "user")
+	t.Setenv("DB_PASSWORD", "pass")
+	t.Setenv("DB_SSLMODE", "disable")
+	t.Setenv("PORT", "8080")
+
+	cfg, err := Load()
+	require.NoError(t, err)
+
+	require.Equal(t, "9001", cfg.Port)
+}
+
+func TestLoad_InvalidPort(t *testing.T) {
+	resetFlags()
+	os.Args = []string{"test"}
+
+	t.Setenv("PORT", "not-a-number")
+
+	t.Setenv("DB_HOST", "localhost")
+	t.Setenv("DB_PORT", "5432")
+	t.Setenv("DB_NAME", "test_db")
+	t.Setenv("DB_USER", "user")
+	t.Setenv("DB_PASSWORD", "pass")
+	t.Setenv("DB_SSLMODE", "disable")
+
+	cfg, err := Load()
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "invalid port")
+	require.Equal(t, Config{}, cfg)
+}
+
+func TestLoad_ReadEnvError(t *testing.T) {
+	resetFlags()
+	os.Args = []string{"test"}
+
+	t.Setenv("DB_HOST", "localhost")
+	t.Setenv("DB_PORT", "5432")
+	t.Setenv("DB_NAME", "test_db")
+	t.Setenv("DB_USER", "user")
+	t.Setenv("DB_PASSWORD", "pass")
+	t.Setenv("DB_SSLMODE", "disable")
+
+	t.Setenv("DELIVERY_CHECK_INTERVAL", "not-a-duration")
+
+	cfg, err := Load()
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "read env config")
+	require.Equal(t, Config{}, cfg)
+}
+
+func TestLoadDotEnv_EmptyKeyWarning(t *testing.T) {
+	dir := t.TempDir()
+	envPath := filepath.Join(dir, ".env")
+
+	content := `=value`
+
+	require.NoError(t, os.WriteFile(envPath, []byte(content), 0o644))
+
+	err := loadDotEnv(envPath)
+	require.NoError(t, err)
 }

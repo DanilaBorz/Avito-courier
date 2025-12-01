@@ -7,6 +7,8 @@ import (
 	"service-courier/internal/domain"
 )
 
+//go:generate mockery --name=DeliveryFactory --output=./mocks --outpkg=mocks --filename=MockDeliveryFactory.go --structname=MockDeliveryFactory
+
 type DeliveryFactory interface {
 	Create(orderID string, courier domain.Courier, now time.Time) (domain.Delivery, error)
 }
@@ -17,22 +19,26 @@ func NewDeliveryFactory() DeliveryFactory {
 	return defaultDeliveryFactory{}
 }
 
+const defaultDeliveryDuration = 30 * time.Minute
+
+var deliveryDurations = map[domain.TransportType]time.Duration{
+	domain.TransportCar:     5 * time.Minute,
+	domain.TransportScooter: 15 * time.Minute,
+	domain.TransportOnFoot:  defaultDeliveryDuration,
+	"":                      defaultDeliveryDuration,
+}
+
 func (f defaultDeliveryFactory) Create(orderID string, courier domain.Courier, now time.Time) (domain.Delivery, error) {
 	if orderID == "" {
 		return domain.Delivery{}, apperr.ErrValidation
 	}
 
-	var deadline time.Time
-	switch courier.TransportType {
-	case domain.TransportCar:
-		deadline = now.Add(5 * time.Minute)
-	case domain.TransportScooter:
-		deadline = now.Add(15 * time.Minute)
-	case domain.TransportOnFoot, "":
-		deadline = now.Add(30 * time.Minute)
-	default:
-		deadline = now.Add(30 * time.Minute)
+	dur, ok := deliveryDurations[courier.TransportType]
+	if !ok {
+		dur = defaultDeliveryDuration
 	}
+
+	deadline := now.Add(dur)
 
 	return domain.Delivery{
 		OrderID:   orderID,

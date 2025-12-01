@@ -9,7 +9,9 @@ import (
 	"syscall"
 	"time"
 
-	"service-courier/internal/httpapi"
+	httpapi "service-courier/internal/httpapi"
+	httpcouriers "service-courier/internal/httpapi/couriers"
+	httpdeliveries "service-courier/internal/httpapi/deliveries"
 	"service-courier/internal/service"
 	"service-courier/internal/storage/courier"
 	"service-courier/internal/storage/db"
@@ -25,7 +27,6 @@ func main() {
 	if err != nil {
 		log.Fatalf("config: %v", err)
 	}
-
 	pool, err := db.Open(rootCtx, cfg.PGURL(), 0)
 	if err != nil {
 		log.Fatalf("db open: %v", err)
@@ -34,7 +35,6 @@ func main() {
 
 	courierRepository := courier.NewRepository(pool)
 	serviceUsecase := service.NewCouriersService(courierRepository)
-	courierHandler := httpapi.NewCouriersHandler(serviceUsecase)
 
 	deliveryRepository := delivery.NewRepository(pool)
 	deliveryUsecase := service.NewDeliveryService(
@@ -45,7 +45,8 @@ func main() {
 
 	deliveryUsecase.StartOverdueWatcher(rootCtx, cfg.DeliveryCheckInterval)
 
-	deliveriesHandler := httpapi.NewDeliveriesHandler(deliveryUsecase)
+	courierHandler := httpcouriers.NewCouriersHandler(serviceUsecase)
+	deliveriesHandler := httpdeliveries.NewDeliveriesHandler(deliveryUsecase)
 
 	mux := httpapi.NewMux(courierHandler, deliveriesHandler)
 
@@ -63,7 +64,6 @@ func main() {
 			log.Fatalf("listen: %v", err)
 		}
 	}()
-
 	<-rootCtx.Done()
 	log.Println("Shutting down service-courier")
 

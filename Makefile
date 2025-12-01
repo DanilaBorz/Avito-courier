@@ -1,75 +1,84 @@
 include .env
 
-DBURL="host=$(POSTGRES_HOST) user=$(POSTGRES_USER) password=$(POSTGRES_PASSWORD) dbname=$(POSTGRES_DB) sslmode=disable"
-
-migrate-up:
-	@goose -dir ./migrations postgres $(DBURL) up
-
-migrate-down:
-	@goose -dir ./migrations postgres $(DBURL) down
-
-migrate-status:
-	@goose -dir ./migrations postgres $(DBURL) status
-
-migrate-create:
-	@if [ -z "$(name)" ]; then echo "Usage: make migrate-create name=add_table"; exit 1; fi
-	@goose -dir ./migrations create $(name) sql
-
-UNIT_PKGS := $(shell go list ./... \
-	| grep -v internal/storage \
-	| grep -v cmd/service-courier \
-	| grep -v internal/domain \
-	| grep -v internal/apperr)
-
-INTEGRATION_PKGS := ./internal/storage/db ./internal/storage/courier ./internal/storage/delivery
-
 COVER_PROFILE := coverage.out
 COVER_HTML := coverage.html
+UNIT_PACKAGES := $(shell go list ./... | grep -v cmd/service-courier |grep -v mocks | grep -v internal/storage | grep -v internal/apperr | grep -v internal/domain)
+INTEGRATION_PACKAGES := \
+    ./internal/storage/db \
+    ./internal/storage/courier \
+    ./internal/storage/delivery
+DBURL := "host=$(POSTGRES_HOST) user=$(POSTGRES_USER) password=$(POSTGRES_PASSWORD) dbname=$(POSTGRES_DB) sslmode=disable"
 
-.PHONY: test test-unit test-integration test-all coverage coverage-html
+.PHONY: tidy
+tidy:
+	@echo "go mod tidy"
+	@go mod tidy
 
-test: test-unit
-
-test-unit:
-	@echo "==> Running unit tests"
-	@go test $(UNIT_PKGS) -cover -count=1
+.PHONY: test
+test:
+	@echo "==> running unit tests"
+	@go test -count=1 $(UNIT_PACKAGES)
 
 test-integration:
-	@echo "==> Running integration tests (tag=integration, sequential)"
-	@go test -tags=integration ./internal/storage/db -count=1 -v
-	@go test -tags=integration ./internal/storage/courier -count=1 -v
-	@go test -tags=integration ./internal/storage/delivery -count=1 -v
+	@echo "==> running integration tests"
+	@go test -count=1 -tags=integration -p 1 $(INTEGRATION_PACKAGES)
 
-test-all: test-unit test-integration
+.PHONY: test-all
+test-all: test test-integration
 
+.PHONY: coverage
 coverage:
-	@echo "==> Running unit tests with coverage (no integration)"
-	@go test $(UNIT_PKGS) -coverprofile=coverage_unit.out -count=1
+	@echo "==> running unit tests + integration tests with coverage"
+	@go test -covermode=atomic -coverprofile=coverage.out ./internal/httpapi ./internal/httpapi/couriers ./internal/httpapi/deliveries ./internal/service ./pkg/config
+	@go test -tags=integration -p 1 -covermode=atomic -coverprofile=coverage_it.out ./internal/storage/db ./internal/storage/courier ./internal/storage/delivery
+	@echo "==> merging coverage profiles"
+	@echo "mode: atomic" > coverage_all.out
+	@grep -h -v "mode:" coverage.out coverage_it.out >> coverage_all.out
+	@rm coverage.out coverage_it.out
+	@go tool cover -func=coverage_all.out | grep total:
 
-	@echo "==> Running integration tests with coverage (tag=integration)"
-	@go test -tags=integration $(INTEGRATION_PKGS) -coverprofile=coverage_integration.out -p 1 -count=1
-
-	@echo "==> Merging unit and integration coverage into $(COVER_PROFILE)"
-	@echo "mode: set" > $(COVER_PROFILE)
-	@tail -n +2 coverage_unit.out >> $(COVER_PROFILE) || true
-	@tail -n +2 coverage_integration.out >> $(COVER_PROFILE) || true
-	@rm -f coverage_unit.out coverage_integration.out
-
-	@echo
-	@echo "==> Coverage summary (unit + integration):"
-	@go tool cover -func=$(COVER_PROFILE) | grep total:
-
+.PHONY: coverage-html
 coverage-html: coverage
-	@echo "==> Generating HTML coverage report: $(COVER_HTML)"
-	@go tool cover -html=$(COVER_PROFILE) -o $(COVER_HTML)
-	@echo "Open $(COVER_HTML) in your browser to view detailed coverage."
+	@go tool cover -html=coverage_all.out -o coverage.html
+	@echo "coverage.html generated"
+
+.PHONY: migrate-up
+migrate-up:
+	@echo "goose up"
+	@goose -dir ./migrations postgres $(DBURL) up
+
+.PHONY: migrate-down
+migrate-down:
+	@echo "goose down"
+	@goose -dir ./migrations postgres $(DBURL) down
+
+.PHONY: migrate-status
+migrate-status:
+	@echo "goose status"
+	@goose -dir ./migrations postgres $(DBURL) status
+
+.PHONY: migrate-create
+migrate-create:
+	@if [ -z "$(name)" ]; then echo "usage: make migrate-create name=add_table"; exit 1; fi
+	@echo "goose create $(name)"
+	@goose -dir ./migrations create $(name) sql
+
+.PHONY: docker-up
+docker-up:
+	@echo "docker compose up -d"
+	@docker compose up -d
+
+.PHONY: docker-down
+docker-down:
+	@echo "docker compose down"
+	@docker compose down
+
 
 .PHONY: clean
-
 clean:
-	@echo "==> Cleaning test and coverage artifacts"
+	@echo "cleaning test and coverage artifacts"
 	@rm -f coverage.out coverage.html
 	@rm -f coverage_unit.out coverage_integration.out
 	@rm -f *.test
 	@find . -type f -name '*.test' -delete 2>/dev/null || true
-	@echo "Clean complete."
+	@echo "clean complete."
