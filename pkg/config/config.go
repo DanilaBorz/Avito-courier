@@ -6,16 +6,20 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
+
+	"github.com/ilyakaznacheev/cleanenv"
 )
 
 type Config struct {
-	Port      string
-	DBHost    string
-	DBPort    string
-	DBName    string
-	DBUser    string
-	DBPass    string
-	DBSSLMode string
+	Port                  string        `env:"PORT" env-default:"8080"`
+	DBHost                string        `env:"DB_HOST" env-default:"localhost"`
+	DBPort                string        `env:"DB_PORT" env-default:"5432"`
+	DBName                string        `env:"DB_NAME" env-default:"test_db"`
+	DBUser                string        `env:"DB_USER"`
+	DBPass                string        `env:"DB_PASSWORD"`
+	DBSSLMode             string        `env:"DB_SSLMODE" env-default:"disable"`
+	DeliveryCheckInterval time.Duration `env:"DELIVERY_CHECK_INTERVAL" env-default:"10s"`
 }
 
 func Load() (Config, error) {
@@ -26,38 +30,39 @@ func Load() (Config, error) {
 	flagPort := flag.String("port", "", "TCP port to listen on (e.g. 3000)")
 	flag.Parse()
 
-	envPort := strings.TrimSpace(os.Getenv("PORT"))
-	port := envPort
-	if *flagPort != "" {
-		port = *flagPort
-	}
-	if port == "" {
-		port = "8080"
-	}
-	if _, err := fmt.Sscanf(port, "%d", new(int)); err != nil {
-		return Config{}, fmt.Errorf("invalid port %q: %w", port, err)
+	normalizeDBEnvAliases()
+
+	var cfg Config
+	if err := cleanenv.ReadEnv(&cfg); err != nil {
+		return Config{}, fmt.Errorf("read env config: %w", err)
 	}
 
-	cfg := Config{
-		Port:      port,
-		DBHost:    getenvFirst([]string{"DB_HOST", "POSTGRES_HOST"}, "localhost"),
-		DBPort:    getenvFirst([]string{"DB_PORT", "POSTGRES_PORT"}, "5432"),
-		DBName:    getenvFirst([]string{"DB_NAME", "POSTGRES_DB"}, "test_db"),
-		DBUser:    getenvFirst([]string{"DB_USER", "POSTGRES_USER"}, ""),
-		DBPass:    getenvFirst([]string{"DB_PASSWORD", "POSTGRES_PASSWORD"}, ""),
-		DBSSLMode: getenvFirst([]string{"DB_SSLMODE", "POSTGRES_SSLMODE"}, "disable"),
+	if *flagPort != "" {
+		cfg.Port = strings.TrimSpace(*flagPort)
+	}
+
+	if _, err := fmt.Sscanf(cfg.Port, "%d", new(int)); err != nil {
+		return Config{}, fmt.Errorf("invalid port %q: %w", cfg.Port, err)
 	}
 
 	return cfg, nil
 }
 
-func getenvFirst(keys []string, def string) string {
-	for _, k := range keys {
-		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
-			return v
+func normalizeDBEnvAliases() {
+	copyIfEmpty("DB_HOST", "POSTGRES_HOST")
+	copyIfEmpty("DB_PORT", "POSTGRES_PORT")
+	copyIfEmpty("DB_NAME", "POSTGRES_DB")
+	copyIfEmpty("DB_USER", "POSTGRES_USER")
+	copyIfEmpty("DB_PASSWORD", "POSTGRES_PASSWORD")
+	copyIfEmpty("DB_SSLMODE", "POSTGRES_SSLMODE")
+}
+
+func copyIfEmpty(target, source string) {
+	if os.Getenv(target) == "" {
+		if v := strings.TrimSpace(os.Getenv(source)); v != "" {
+			_ = os.Setenv(target, v)
 		}
 	}
-	return def
 }
 
 func loadDotEnv(path string) error {
