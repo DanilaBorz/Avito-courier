@@ -13,6 +13,7 @@ import (
 
 type Config struct {
 	Port                  string        `env:"PORT" env-default:"8080"`
+	OrderServiceGRPCAddr  string        `env:"ORDER_SERVICE_GRPC_ADDR" env-default:"localhost:50051"`
 	DBHost                string        `env:"DB_HOST" env-default:"localhost"`
 	DBPort                string        `env:"DB_PORT" env-default:"5432"`
 	DBName                string        `env:"DB_NAME" env-default:"test_db"`

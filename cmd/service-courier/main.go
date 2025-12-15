@@ -9,6 +9,7 @@ import (
 	"syscall"
 	"time"
 
+	ordergw "service-courier/internal/gateway/order"
 	httpapi "service-courier/internal/httpapi"
 	httpcouriers "service-courier/internal/httpapi/couriers"
 	httpdeliveries "service-courier/internal/httpapi/deliveries"
@@ -44,6 +45,17 @@ func main() {
 	)
 
 	deliveryUsecase.StartOverdueWatcher(rootCtx, cfg.DeliveryCheckInterval)
+
+	orderAddr := cfg.OrderServiceGRPCAddr
+
+	orderClient, err := ordergw.NewGRPCClient(rootCtx, orderAddr)
+	if err != nil {
+		log.Fatalf("order gateway: %v", err)
+	}
+	defer orderClient.Close()
+
+	const ordersPollInterval = 5 * time.Second
+	service.StartOrderAssignmentWorker(rootCtx, orderClient, deliveryUsecase, ordersPollInterval)
 
 	courierHandler := httpcouriers.NewCouriersHandler(serviceUsecase)
 	deliveriesHandler := httpdeliveries.NewDeliveriesHandler(deliveryUsecase)

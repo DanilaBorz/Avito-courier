@@ -1,17 +1,38 @@
-version: '3'
-
 services:
   postgres:
     image: postgres:15 # Официальный образ PostgreSQL
     container_name: my-postgres # Имя контейнера
+    env_file:
+      - .env
     environment:
-      POSTGRES_USER: ${POSTGRES_USER} # Имя пользователя БД (берем из .env)
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD} # Пароль (берем из .env)
-      POSTGRES_DB: ${POSTGRES_DB} # База данных, создаваемая при запуске (берем из .env)
+      - POSTGRES_USER=${POSTGRES_USER} # Имя пользователя БД (берем из .env)
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD} # Пароль (берем из .env)
+      - POSTGRES_DB=${POSTGRES_DB} # База данных, создаваемая при запуске (берем из .env)
     volumes:
       - pgdata:/var/lib/postgresql/data # Хранилище данных
     ports:
       - "${POSTGRES_PORT}:5432" # Проброс порта: хост:контейнер (хост берем из .env)
+    networks:
+      - infrastructure_default
+
+  service-courier:
+    build: .
+    container_name: service-courier
+    env_file:
+      - .env
+    ports:
+      - "${COURIER_PORT}:${PORT}" # 8082:9000
+    environment:
+      - DB_HOST=postgres
+      - ORDER_SERVICE_GRPC_ADDR=${ORDER_SERVICE_GRPC_ADDR}
+    depends_on:
+      - postgres
+    networks:
+      - infrastructure_default
+
+networks:
+  infrastructure_default:
+    external: true
 
 volumes:
   pgdata: # Объявление Named Volume

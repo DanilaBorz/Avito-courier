@@ -16,8 +16,7 @@ func NewMux(
 	r := mux.NewRouter()
 
 	r.HandleFunc("/ping", Ping).Methods(http.MethodGet)
-	r.HandleFunc("/healthcheck", Healthcheck).Methods(http.MethodHead)
-
+	r.HandleFunc("/healthcheck", Healthcheck).Methods(http.MethodGet, http.MethodHead)
 	r.HandleFunc("/delivery/assign", deliveriesHandler.Assign).Methods(http.MethodPost)
 	r.HandleFunc("/delivery/unassign", deliveriesHandler.Unassign).Methods(http.MethodPost)
 

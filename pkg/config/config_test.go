@@ -125,6 +125,7 @@ func TestLoad_OK_WithAliases(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Equal(t, "8080", cfg.Port)
+	require.Equal(t, "localhost:50051", cfg.OrderServiceGRPCAddr)
 	require.Equal(t, "pg-host", cfg.DBHost)
 	require.Equal(t, "15432", cfg.DBPort)
 	require.Equal(t, "pgdb", cfg.DBName)
