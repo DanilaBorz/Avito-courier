@@ -389,3 +389,55 @@ func TestRepository_DeleteDeliveryAndMarkAvailable_BeginTxError(t *testing.T) {
 		t.Fatal("expected error, got nil")
 	}
 }
+
+func TestRepository_CompleteDeliveryAndMarkAvailable_Success(t *testing.T) {
+	truncateTables(t)
+
+	ctx := context.Background()
+	repo := NewRepository(testPool)
+
+	courierID := insertCourier(t, "Finisher", "+79998887766", "busy", "bicycle")
+	orderID := "order-complete-1"
+	_ = insertDelivery(t, courierID, orderID, time.Now().UTC(), time.Now().UTC().Add(1*time.Hour))
+
+	completedAt := time.Now().UTC()
+	gotCourierID, err := repo.CompleteDeliveryAndMarkAvailable(ctx, orderID, completedAt)
+	if err != nil {
+		t.Fatalf("CompleteDeliveryAndMarkAvailable unexpected error: %v", err)
+	}
+
+	if gotCourierID != courierID {
+		t.Fatalf("expected courierID %d, got %d", courierID, gotCourierID)
+	}
+
+	var status string
+	err = testPool.QueryRow(ctx, `SELECT status FROM couriers WHERE id = $1`, courierID).Scan(&status)
+	if err != nil {
+		t.Fatalf("select courier status: %v", err)
+	}
+	if status != "available" {
+		t.Fatalf("expected courier status 'available', got %q", status)
+	}
+
+}
+
+func TestRepository_CompleteDeliveryAndMarkAvailable_NotFound(t *testing.T) {
+	truncateTables(t)
+
+	ctx := context.Background()
+	repo := NewRepository(testPool)
+
+	_, err := repo.CompleteDeliveryAndMarkAvailable(ctx, "non-existent-order", time.Now())
+	if !errors.Is(err, apperr.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound, got %v", err)
+	}
+}
+
+func TestRepository_CompleteDeliveryAndMarkAvailable_BeginTxError(t *testing.T) {
+	repo := newBrokenRepo(t)
+
+	_, err := repo.CompleteDeliveryAndMarkAvailable(context.Background(), "order-err", time.Now())
+	if err == nil {
+		t.Fatal("expected error due to broken db connection, got nil")
+	}
+}

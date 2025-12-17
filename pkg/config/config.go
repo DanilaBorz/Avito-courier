@@ -14,6 +14,9 @@ import (
 type Config struct {
 	Port                  string        `env:"PORT" env-default:"8080"`
 	OrderServiceGRPCAddr  string        `env:"ORDER_SERVICE_GRPC_ADDR" env-default:"localhost:50051"`
+	KafkaBrokers          string        `env:"KAFKA_BROKERS" env-default:"localhost:9093"`
+	KafkaTopic            string        `env:"KAFKA_TOPIC" env-default:"order.status.changed"`
+	KafkaGroupID          string        `env:"KAFKA_GROUP_ID" env-default:"service-courier"`
 	DBHost                string        `env:"DB_HOST" env-default:"localhost"`
 	DBPort                string        `env:"DB_PORT" env-default:"5432"`
 	DBName                string        `env:"DB_NAME" env-default:"test_db"`

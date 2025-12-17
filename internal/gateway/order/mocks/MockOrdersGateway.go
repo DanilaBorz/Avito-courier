@@ -16,6 +16,34 @@ type MockOrdersGateway struct {
 	mock.Mock
 }
 
+// GetOrder provides a mock function with given fields: ctx, orderID
+func (_m *MockOrdersGateway) GetOrder(ctx context.Context, orderID string) (order.OrderInfo, error) {
+	ret := _m.Called(ctx, orderID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetOrder")
+	}
+
+	var r0 order.OrderInfo
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string) (order.OrderInfo, error)); ok {
+		return rf(ctx, orderID)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string) order.OrderInfo); ok {
+		r0 = rf(ctx, orderID)
+	} else {
+		r0 = ret.Get(0).(order.OrderInfo)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string) error); ok {
+		r1 = rf(ctx, orderID)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
 // ListNewOrders provides a mock function with given fields: ctx, from
 func (_m *MockOrdersGateway) ListNewOrders(ctx context.Context, from time.Time) ([]order.Order, error) {
 	ret := _m.Called(ctx, from)

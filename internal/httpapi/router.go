@@ -7,16 +7,22 @@ import (
 	"service-courier/internal/httpapi/deliveries"
 
 	"github.com/gorilla/mux"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"go.uber.org/zap"
 )
 
 func NewMux(
 	couriersHandler *couriers.CouriersHandler,
 	deliveriesHandler *deliveries.DeliveriesHandler,
+	logger *zap.Logger,
 ) http.Handler {
 	r := mux.NewRouter()
+	r.Use(ObservabilityMiddleware(logger))
 
 	r.HandleFunc("/ping", Ping).Methods(http.MethodGet)
 	r.HandleFunc("/healthcheck", Healthcheck).Methods(http.MethodGet, http.MethodHead)
+	r.Handle("/metrics", promhttp.Handler()).Methods(http.MethodGet)
+
 	r.HandleFunc("/delivery/assign", deliveriesHandler.Assign).Methods(http.MethodPost)
 	r.HandleFunc("/delivery/unassign", deliveriesHandler.Unassign).Methods(http.MethodPost)
 

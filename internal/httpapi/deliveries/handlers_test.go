@@ -15,11 +15,12 @@ import (
 
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 )
 
 func TestDeliveriesHandler_Assign_OK(t *testing.T) {
 	mockUC := mocks.NewDeliveryUsecase(t)
-	h := NewDeliveriesHandler(mockUC)
+	h := NewDeliveriesHandler(mockUC, zap.NewNop())
 
 	body := `{"order_id": "ord-1"}`
 
@@ -69,7 +70,7 @@ func TestDeliveriesHandler_Assign_OK(t *testing.T) {
 
 func TestDeliveriesHandler_Assign_BadJSON(t *testing.T) {
 	mockUC := mocks.NewDeliveryUsecase(t)
-	h := NewDeliveriesHandler(mockUC)
+	h := NewDeliveriesHandler(mockUC, zap.NewNop())
 
 	body := `{"order_id":`
 
@@ -89,7 +90,7 @@ func TestDeliveriesHandler_Assign_BadJSON(t *testing.T) {
 
 func TestDeliveriesHandler_Assign_EmptyOrderID(t *testing.T) {
 	mockUC := mocks.NewDeliveryUsecase(t)
-	h := NewDeliveriesHandler(mockUC)
+	h := NewDeliveriesHandler(mockUC, zap.NewNop())
 
 	body := `{"order_id": ""}`
 
@@ -109,7 +110,7 @@ func TestDeliveriesHandler_Assign_EmptyOrderID(t *testing.T) {
 
 func TestDeliveriesHandler_Assign_ValidationError(t *testing.T) {
 	mockUC := mocks.NewDeliveryUsecase(t)
-	h := NewDeliveriesHandler(mockUC)
+	h := NewDeliveriesHandler(mockUC, zap.NewNop())
 
 	body := `{"order_id": "ord-1"}`
 
@@ -137,7 +138,7 @@ func TestDeliveriesHandler_Assign_ValidationError(t *testing.T) {
 
 func TestDeliveriesHandler_Assign_Conflict(t *testing.T) {
 	mockUC := mocks.NewDeliveryUsecase(t)
-	h := NewDeliveriesHandler(mockUC)
+	h := NewDeliveriesHandler(mockUC, zap.NewNop())
 
 	body := `{"order_id": "ord-1"}`
 
@@ -165,7 +166,7 @@ func TestDeliveriesHandler_Assign_Conflict(t *testing.T) {
 
 func TestDeliveriesHandler_Assign_UnexpectedError(t *testing.T) {
 	mockUC := mocks.NewDeliveryUsecase(t)
-	h := NewDeliveriesHandler(mockUC)
+	h := NewDeliveriesHandler(mockUC, zap.NewNop())
 
 	body := `{"order_id": "ord-1"}`
 
@@ -193,7 +194,7 @@ func TestDeliveriesHandler_Assign_UnexpectedError(t *testing.T) {
 
 func TestDeliveriesHandler_Unassign_OK(t *testing.T) {
 	mockUC := mocks.NewDeliveryUsecase(t)
-	h := NewDeliveriesHandler(mockUC)
+	h := NewDeliveriesHandler(mockUC, zap.NewNop())
 
 	body := `{"order_id": "ord-123"}`
 
@@ -227,7 +228,7 @@ func TestDeliveriesHandler_Unassign_OK(t *testing.T) {
 
 func TestDeliveriesHandler_Unassign_BadJSON(t *testing.T) {
 	mockUC := mocks.NewDeliveryUsecase(t)
-	h := NewDeliveriesHandler(mockUC)
+	h := NewDeliveriesHandler(mockUC, zap.NewNop())
 
 	body := `{"order_id":`
 
@@ -247,7 +248,7 @@ func TestDeliveriesHandler_Unassign_BadJSON(t *testing.T) {
 
 func TestDeliveriesHandler_Unassign_EmptyOrderID(t *testing.T) {
 	mockUC := mocks.NewDeliveryUsecase(t)
-	h := NewDeliveriesHandler(mockUC)
+	h := NewDeliveriesHandler(mockUC, zap.NewNop())
 
 	body := `{"order_id": ""}`
 
@@ -267,7 +268,7 @@ func TestDeliveriesHandler_Unassign_EmptyOrderID(t *testing.T) {
 
 func TestDeliveriesHandler_Unassign_ValidationError(t *testing.T) {
 	mockUC := mocks.NewDeliveryUsecase(t)
-	h := NewDeliveriesHandler(mockUC)
+	h := NewDeliveriesHandler(mockUC, zap.NewNop())
 
 	body := `{"order_id": "ord-1"}`
 
@@ -294,7 +295,7 @@ func TestDeliveriesHandler_Unassign_ValidationError(t *testing.T) {
 
 func TestDeliveriesHandler_Unassign_NotFound(t *testing.T) {
 	mockUC := mocks.NewDeliveryUsecase(t)
-	h := NewDeliveriesHandler(mockUC)
+	h := NewDeliveriesHandler(mockUC, zap.NewNop())
 
 	body := `{"order_id": "ord-1"}`
 
@@ -321,7 +322,7 @@ func TestDeliveriesHandler_Unassign_NotFound(t *testing.T) {
 
 func TestDeliveriesHandler_Unassign_UnexpectedError(t *testing.T) {
 	mockUC := mocks.NewDeliveryUsecase(t)
-	h := NewDeliveriesHandler(mockUC)
+	h := NewDeliveriesHandler(mockUC, zap.NewNop())
 
 	body := `{"order_id": "ord-1"}`
 

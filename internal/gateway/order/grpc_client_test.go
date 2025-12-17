@@ -9,8 +9,10 @@ import (
 	orderpb "service-courier/internal/gateway/orderpb"
 	pbmocks "service-courier/internal/gateway/orderpb/mocks"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -38,7 +40,7 @@ func TestClient_ListOK(t *testing.T) {
 		mock.Anything,
 	).Return(resp, nil).Once()
 
-	c := newGRPCClientWithStub(cli, nil)
+	c := newGRPCClientWithStub(cli, nil, zap.NewNop())
 
 	got, err := c.ListNewOrders(context.Background(), from)
 	require.NoError(t, err)
@@ -57,7 +59,7 @@ func TestClient_ListErr(t *testing.T) {
 		Return((*orderpb.GetOrdersResponse)(nil), errors.New("boom")).
 		Once()
 
-	c := newGRPCClientWithStub(cli, nil)
+	c := newGRPCClientWithStub(cli, nil, zap.NewNop())
 
 	_, err := c.ListNewOrders(context.Background(), time.Now().UTC())
 	require.Error(t, err)
@@ -68,7 +70,7 @@ func TestClient_CloseFn(t *testing.T) {
 	cli := pbmocks.NewMockOrdersServiceClient(t)
 
 	calls := 0
-	c := newGRPCClientWithStub(cli, func() error { calls++; return nil })
+	c := newGRPCClientWithStub(cli, func() error { calls++; return nil }, zap.NewNop())
 
 	require.NoError(t, c.Close())
 	require.Equal(t, 1, calls)
@@ -81,7 +83,7 @@ func TestClient_CloseNil(t *testing.T) {
 
 func TestClient_CloseNoFnNoConn(t *testing.T) {
 	cli := pbmocks.NewMockOrdersServiceClient(t)
-	c := newGRPCClientWithStub(cli, nil)
+	c := newGRPCClientWithStub(cli, nil, zap.NewNop())
 	require.NoError(t, c.Close())
 }
 
@@ -95,19 +97,83 @@ func TestClient_CloseConn(t *testing.T) {
 	require.NoError(t, err)
 	defer conn.Close()
 
-	c := &GRPCClient{conn: conn, cli: cli}
+	c := &GRPCClient{conn: conn, cli: cli, logger: zap.NewNop()}
 
 	require.NoError(t, c.Close())
 }
 
 func TestNew_OK(t *testing.T) {
-	c, err := NewGRPCClient(context.Background(), "127.0.0.1:1")
+	c, err := NewGRPCClient(context.Background(), "127.0.0.1:1", zap.NewNop())
 	require.NoError(t, err)
 	require.NoError(t, c.Close())
 }
 
 func TestNew_BadAddr(t *testing.T) {
-	_, err := NewGRPCClient(context.Background(), "%")
+	_, err := NewGRPCClient(context.Background(), "%", zap.NewNop())
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "grpc dial")
+}
+
+func TestClient_GetOrder_OK(t *testing.T) {
+	cli := pbmocks.NewMockOrdersServiceClient(t)
+
+	orderID := "test-id-123"
+	createdAt := time.Date(2025, 12, 11, 10, 0, 0, 0, time.UTC)
+
+	resp := &orderpb.GetOrderByIdResponse{
+		Order: &orderpb.Order{
+			Id:        orderID,
+			Status:    "created",
+			CreatedAt: timestamppb.New(createdAt),
+		},
+	}
+
+	cli.On("GetOrderById",
+		mock.Anything,
+		mock.MatchedBy(func(req *orderpb.GetOrderByIdRequest) bool {
+			return req.Id == orderID
+		}),
+		mock.Anything,
+	).Return(resp, nil).Once()
+
+	c := newGRPCClientWithStub(cli, nil, zap.NewNop())
+
+	info, err := c.GetOrder(context.Background(), orderID)
+	require.NoError(t, err)
+
+	assert.Equal(t, orderID, info.OrderID)
+	assert.Equal(t, "created", info.Status)
+	assert.Equal(t, createdAt.Format(time.RFC3339), info.CreatedAt)
+}
+
+func TestClient_GetOrder_Err(t *testing.T) {
+	cli := pbmocks.NewMockOrdersServiceClient(t)
+
+	cli.On("GetOrderById", mock.Anything, mock.Anything, mock.Anything).
+		Return((*orderpb.GetOrderByIdResponse)(nil), errors.New("rpc error")).
+		Once()
+
+	c := newGRPCClientWithStub(cli, nil, zap.NewNop())
+
+	_, err := c.GetOrder(context.Background(), "any-id")
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "grpc GetOrderById")
+	require.Contains(t, err.Error(), "rpc error")
+}
+
+func TestClient_GetOrder_NilOrder(t *testing.T) {
+	cli := pbmocks.NewMockOrdersServiceClient(t)
+
+	resp := &orderpb.GetOrderByIdResponse{
+		Order: nil,
+	}
+
+	cli.On("GetOrderById", mock.Anything, mock.Anything, mock.Anything).
+		Return(resp, nil).Once()
+
+	c := newGRPCClientWithStub(cli, nil, zap.NewNop())
+
+	_, err := c.GetOrder(context.Background(), "any-id")
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "order is nil")
 }

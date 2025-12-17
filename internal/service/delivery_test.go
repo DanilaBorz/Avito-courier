@@ -11,6 +11,7 @@ import (
 	"service-courier/internal/domain"
 	"service-courier/internal/service/mocks"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
@@ -421,4 +422,53 @@ func TestDeliveryService_StartOverdueWatcher_DefaultInterval(t *testing.T) {
 
 	time.Sleep(5 * time.Millisecond)
 	cancel()
+}
+
+func TestDeliveryService_Complete_ValidationErr(t *testing.T) {
+	svc := NewDeliveryService(nil, nil, nil)
+	_, err := svc.Complete(context.Background(), "", time.Now())
+	require.Error(t, err)
+}
+
+func TestDeliveryService_Complete_RepoErr(t *testing.T) {
+	repo := mocks.NewMockDeliveryRepository(t)
+	svc := NewDeliveryService(nil, repo, nil)
+
+	now := time.Now()
+	repo.On("CompleteDeliveryAndMarkAvailable", mock.Anything, "ord-1", now).
+		Return(int64(0), errors.New("db error"))
+
+	_, err := svc.Complete(context.Background(), "ord-1", now)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "complete delivery")
+}
+
+func TestDeliveryService_Complete_OK_ExplicitTime(t *testing.T) {
+	repo := mocks.NewMockDeliveryRepository(t)
+	svc := NewDeliveryService(nil, repo, nil)
+
+	now := time.Now()
+	repo.On("CompleteDeliveryAndMarkAvailable", mock.Anything, "ord-1", now).
+		Return(int64(5), nil)
+
+	cid, err := svc.Complete(context.Background(), "ord-1", now)
+	require.NoError(t, err)
+	assert.Equal(t, int64(5), cid)
+}
+
+func TestDeliveryService_Complete_OK_ZeroTime(t *testing.T) {
+	repo := mocks.NewMockDeliveryRepository(t)
+	svc := NewDeliveryService(nil, repo, nil)
+
+	repo.On("CompleteDeliveryAndMarkAvailable",
+		mock.Anything,
+		"ord-1",
+		mock.MatchedBy(func(t time.Time) bool {
+			return !t.IsZero() && time.Since(t) < time.Second
+		}),
+	).Return(int64(5), nil)
+
+	cid, err := svc.Complete(context.Background(), "ord-1", time.Time{})
+	require.NoError(t, err)
+	assert.Equal(t, int64(5), cid)
 }

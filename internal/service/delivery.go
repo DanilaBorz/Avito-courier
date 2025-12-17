@@ -19,6 +19,7 @@ import (
 type DeliveryUsecase interface {
 	Assign(ctx context.Context, orderID string, now time.Time) (domain.Delivery, domain.Courier, error)
 	Unassign(ctx context.Context, orderID string) (int64, error)
+	Complete(ctx context.Context, orderID string, completedAt time.Time) (int64, error)
 	StartOverdueWatcher(ctx context.Context, interval time.Duration)
 }
 
@@ -27,6 +28,7 @@ type deliveryRepository interface {
 	DeleteDeliveryAndMarkAvailable(ctx context.Context, orderID string) (int64, error)
 	GetByOrderID(ctx context.Context, orderID string) (domain.Delivery, error)
 	ReleaseOverdueCouriers(ctx context.Context, now time.Time) (int64, error)
+	CompleteDeliveryAndMarkAvailable(ctx context.Context, orderID string, completedAt time.Time) (int64, error)
 }
 
 type availableCourierFinder interface {
@@ -97,6 +99,20 @@ func (s *deliveryService) Unassign(ctx context.Context, orderID string) (int64, 
 		return 0, fmt.Errorf("unassign delivery: %w", err)
 	}
 
+	return courierID, nil
+}
+
+func (s *deliveryService) Complete(ctx context.Context, orderID string, completedAt time.Time) (int64, error) {
+	if err := validateInput(orderID); err != nil {
+		return 0, err
+	}
+	if completedAt.IsZero() {
+		completedAt = time.Now().UTC()
+	}
+	courierID, err := s.repo.CompleteDeliveryAndMarkAvailable(ctx, orderID, completedAt)
+	if err != nil {
+		return 0, fmt.Errorf("complete delivery: %w", err)
+	}
 	return courierID, nil
 }
 

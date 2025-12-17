@@ -118,6 +118,43 @@ WHERE id = $1
 	return courierID, nil
 }
 
+func (r *Repository) CompleteDeliveryAndMarkAvailable(ctx context.Context, orderID string, completedAt time.Time) (int64, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	const selQ = `
+SELECT courier_id
+FROM delivery
+WHERE order_id = $1
+FOR UPDATE
+`
+	var courierID int64
+	if err := tx.QueryRow(ctx, selQ, orderID).Scan(&courierID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, apperr.ErrNotFound
+		}
+		return 0, fmt.Errorf("select delivery: %w", err)
+	}
+
+	const updQ = `
+UPDATE couriers
+SET status = 'available',
+    updated_at = now()
+WHERE id = $1
+`
+	if _, err := tx.Exec(ctx, updQ, courierID); err != nil {
+		return 0, fmt.Errorf("update courier status: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return 0, fmt.Errorf("commit: %w", err)
+	}
+	return courierID, nil
+}
+
 func (r *Repository) FindLeastLoadedAvailable(ctx context.Context, now time.Time) (domain.Courier, error) {
 	const q = `
 SELECT

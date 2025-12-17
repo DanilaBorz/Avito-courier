@@ -8,6 +8,8 @@ import (
 
 	"service-courier/internal/apperr"
 	"service-courier/internal/domain"
+
+	"go.uber.org/zap"
 )
 
 //go:generate mockery --name=CouriersUsecase --output=./mocks --outpkg=mocks
@@ -28,11 +30,16 @@ type courierRepository interface {
 }
 
 type couriersService struct {
-	repo courierRepository
+	repo   courierRepository
+	logger *zap.Logger
 }
 
-func NewCouriersService(repo courierRepository) CouriersUsecase {
-	return &couriersService{repo: repo}
+func NewCouriersService(repo courierRepository, logger *zap.Logger) CouriersUsecase {
+	return &couriersService{
+		repo:   repo,
+		logger: logger,
+	}
+
 }
 
 func (s *couriersService) GetByID(ctx context.Context, id int64) (domain.Courier, error) {
@@ -120,11 +127,16 @@ func (s *couriersService) create(ctx context.Context, p createParams) (*domain.C
 	}
 
 	if err := s.repo.CreateCourier(ctx, c); err != nil {
-		if errors.Is(err, apperr.ErrConflict) || errors.Is(err, apperr.ErrValidation) {
-			return nil, err
+		if !errors.Is(err, apperr.ErrConflict) && !errors.Is(err, apperr.ErrValidation) {
+			s.logger.Error("repo create courier failed", zap.Error(err))
 		}
 		return nil, fmt.Errorf("create courier: %w", err)
 	}
+
+	s.logger.Info("courier created",
+		zap.Int64("id", c.ID),
+		zap.String("phone", c.Phone),
+	)
 
 	return c, nil
 }
@@ -171,12 +183,15 @@ func (s *couriersService) update(ctx context.Context, p updateParams) (*domain.C
 
 	c, err := s.repo.UpdateCourierPartial(ctx, p.id, p.name, p.phone, p.status, p.transportType)
 	if err != nil {
-		if errors.Is(err, apperr.ErrNotFound) ||
-			errors.Is(err, apperr.ErrConflict) ||
-			errors.Is(err, apperr.ErrValidation) {
-			return nil, err
+		if !errors.Is(err, apperr.ErrNotFound) &&
+			!errors.Is(err, apperr.ErrConflict) &&
+			!errors.Is(err, apperr.ErrValidation) {
+			s.logger.Error("repo update courier failed", zap.Int64("id", p.id), zap.Error(err))
 		}
 		return nil, fmt.Errorf("update courier id=%d: %w", p.id, err)
 	}
+
+	s.logger.Info("courier updated", zap.Int64("id", c.ID))
+
 	return c, nil
 }
