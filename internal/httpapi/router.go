@@ -8,13 +8,18 @@ import (
 
 	"github.com/gorilla/mux"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-	"go.uber.org/zap"
 )
+
+type Logger interface {
+	Info(msg string, args ...any)
+	Warn(msg string, args ...any)
+	Error(msg string, args ...any)
+}
 
 func NewMux(
 	couriersHandler *couriers.CouriersHandler,
 	deliveriesHandler *deliveries.DeliveriesHandler,
-	logger *zap.Logger,
+	logger Logger,
 ) http.Handler {
 	r := mux.NewRouter()
 	r.Use(ObservabilityMiddleware(logger))

@@ -11,7 +11,6 @@ import (
 	ordergw "service-courier/internal/gateway/order"
 
 	"github.com/jackc/pgx/v5/pgconn"
-	"go.uber.org/zap"
 )
 
 type OrderEvent struct {
@@ -30,10 +29,10 @@ type orderEventsService struct {
 	delivery DeliveryUsecase
 	orders   ordergw.Gateway
 	handlers map[string]orderEventHandler
-	logger   *zap.Logger
+	logger   Logger
 }
 
-func NewOrderEventsUsecase(delivery DeliveryUsecase, orders ordergw.Gateway, logger *zap.Logger) OrderEventsUsecase {
+func NewOrderEventsUsecase(delivery DeliveryUsecase, orders ordergw.Gateway, logger Logger) OrderEventsUsecase {
 	s := &orderEventsService{
 		delivery: delivery,
 		orders:   orders,
@@ -52,15 +51,15 @@ func (s *orderEventsService) Handle(ctx context.Context, e OrderEvent) error {
 	e.Status = strings.TrimSpace(e.Status)
 
 	if e.OrderID == "" || e.Status == "" {
-		s.logger.Warn("incoming event invalid", zap.Any("event", e))
+		s.logger.Warn("incoming event invalid", "event", e)
 		return fmt.Errorf("invalid event: empty order_id/status")
 	}
 
 	h, ok := s.handlers[e.Status]
 	if !ok {
 		s.logger.Debug("event skipped: unknown status",
-			zap.String("order_id", e.OrderID),
-			zap.String("status", e.Status),
+			"order_id", e.OrderID,
+			"status", e.Status,
 		)
 		return nil
 	}
@@ -72,7 +71,7 @@ func (s *orderEventsService) ensureStatus(ctx context.Context, orderID string, e
 	info, err := s.orders.GetOrder(ctx, orderID)
 	if err != nil {
 		if strings.Contains(err.Error(), "not found") {
-			s.logger.Warn("event skipped: order not found in source service", zap.String("order_id", orderID))
+			s.logger.Warn("event skipped: order not found in source service", "order_id", orderID)
 			return false, nil
 		}
 		return false, fmt.Errorf("gateway check status: %w", err)
@@ -80,9 +79,9 @@ func (s *orderEventsService) ensureStatus(ctx context.Context, orderID string, e
 
 	if !strings.EqualFold(info.Status, expected) {
 		s.logger.Info("event skipped: status mismatch",
-			zap.String("order_id", orderID),
-			zap.String("event_status", expected),
-			zap.String("actual_status", info.Status),
+			"order_id", orderID,
+			"event_status", expected,
+			"actual_status", info.Status,
 		)
 		return false, nil
 	}
@@ -126,14 +125,14 @@ func (s *orderEventsService) onCreated(ctx context.Context, e OrderEvent) error 
 	_, _, err = s.delivery.Assign(ctx, e.OrderID, now)
 	if err != nil {
 		if isUniqueViolation(err) {
-			s.logger.Info("event duplicate: order already assigned", zap.String("order_id", e.OrderID))
+			s.logger.Info("event duplicate: order already assigned", "order_id", e.OrderID)
 			return nil
 		}
-		s.logger.Error("failed to handle created event", zap.String("order_id", e.OrderID), zap.Error(err))
+		s.logger.Error("handle created event", "order_id", e.OrderID, err)
 		return err
 	}
 
-	s.logger.Info("event handled: order assigned", zap.String("order_id", e.OrderID))
+	s.logger.Info("event handled: order assigned", "order_id", e.OrderID)
 	return nil
 }
 
@@ -149,14 +148,14 @@ func (s *orderEventsService) onCancelled(ctx context.Context, e OrderEvent) erro
 	_, err = s.delivery.Unassign(ctx, e.OrderID)
 	if err != nil {
 		if errors.Is(err, apperr.ErrNotFound) {
-			s.logger.Info("event duplicate: order already unassigned/not found", zap.String("order_id", e.OrderID))
+			s.logger.Info("event duplicate: order already unassigned/not found", "order_id", e.OrderID)
 			return nil
 		}
-		s.logger.Error("failed to handle cancelled event", zap.String("order_id", e.OrderID), zap.Error(err))
+		s.logger.Error("handle cancelled event", "order_id", e.OrderID, err)
 		return err
 	}
 
-	s.logger.Info("event handled: order unassigned", zap.String("order_id", e.OrderID))
+	s.logger.Info("event handled: order unassigned", "order_id", e.OrderID)
 	return nil
 }
 
@@ -177,13 +176,13 @@ func (s *orderEventsService) onCompleted(ctx context.Context, e OrderEvent) erro
 	_, err = s.delivery.Complete(ctx, e.OrderID, t)
 	if err != nil {
 		if errors.Is(err, apperr.ErrNotFound) {
-			s.logger.Info("event skipped: order to complete not found", zap.String("order_id", e.OrderID))
+			s.logger.Info("event skipped: order to complete not found", "order_id", e.OrderID)
 			return nil
 		}
-		s.logger.Error("failed to handle completed event", zap.String("order_id", e.OrderID), zap.Error(err))
+		s.logger.Error("handle completed event", "order_id", e.OrderID, err)
 		return err
 	}
 
-	s.logger.Info("event handled: order completed", zap.String("order_id", e.OrderID))
+	s.logger.Info("event handled: order completed", "order_id", e.OrderID)
 	return nil
 }

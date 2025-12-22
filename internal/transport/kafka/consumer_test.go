@@ -11,11 +11,17 @@ import (
 	"github.com/IBM/sarama"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
-	"go.uber.org/zap"
 
 	"service-courier/internal/service"
 	"service-courier/internal/transport/kafka/mocks"
 )
+
+type nopLogger struct{}
+
+func (n *nopLogger) Debug(msg string, args ...any) {}
+func (n *nopLogger) Info(msg string, args ...any)  {}
+func (n *nopLogger) Warn(msg string, args ...any)  {}
+func (n *nopLogger) Error(msg string, args ...any) {}
 
 func TestHandler_Lifecycle(t *testing.T) {
 	h := &handler{}
@@ -28,7 +34,7 @@ func TestHandler_ConsumeClaim_Success(t *testing.T) {
 	sess := mocks.NewMockConsumerGroupSession(t)
 	claim := mocks.NewMockConsumerGroupClaim(t)
 
-	h := &handler{uc: uc, logger: zap.NewNop()}
+	h := &handler{uc: uc, logger: &nopLogger{}}
 
 	event := service.OrderEvent{OrderID: "1", Status: "created"}
 	bytes, _ := json.Marshal(event)
@@ -57,7 +63,7 @@ func TestHandler_ConsumeClaim_JsonError(t *testing.T) {
 	sess := mocks.NewMockConsumerGroupSession(t)
 	claim := mocks.NewMockConsumerGroupClaim(t)
 
-	h := &handler{uc: uc, logger: zap.NewNop()}
+	h := &handler{uc: uc, logger: &nopLogger{}}
 
 	msg := &sarama.ConsumerMessage{
 		Value: []byte("invalid json"),
@@ -79,7 +85,7 @@ func TestHandler_ConsumeClaim_HandleError(t *testing.T) {
 	sess := mocks.NewMockConsumerGroupSession(t)
 	claim := mocks.NewMockConsumerGroupClaim(t)
 
-	h := &handler{uc: uc, logger: zap.NewNop()}
+	h := &handler{uc: uc, logger: &nopLogger{}}
 
 	event := service.OrderEvent{OrderID: "1"}
 	bytes, _ := json.Marshal(event)
@@ -96,7 +102,7 @@ func TestHandler_ConsumeClaim_HandleError(t *testing.T) {
 	err := h.ConsumeClaim(sess, claim)
 
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "handle failed")
+	assert.Contains(t, err.Error(), "handle ")
 }
 
 func TestHandler_ConsumeClaim_Panic(t *testing.T) {
@@ -104,7 +110,7 @@ func TestHandler_ConsumeClaim_Panic(t *testing.T) {
 	sess := mocks.NewMockConsumerGroupSession(t)
 	claim := mocks.NewMockConsumerGroupClaim(t)
 
-	h := &handler{uc: uc, logger: zap.NewNop()}
+	h := &handler{uc: uc, logger: &nopLogger{}}
 
 	event := service.OrderEvent{OrderID: "panic"}
 	bytes, _ := json.Marshal(event)
@@ -158,7 +164,7 @@ func TestConsumer_Run(t *testing.T) {
 			Topic: "test-topic",
 		},
 		group:  mockGroup,
-		logger: zap.NewNop(),
+		logger: &nopLogger{},
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -193,7 +199,7 @@ func TestNewConsumer_Success(t *testing.T) {
 	uc := mocks.NewMockOrderEventsUsecase(t)
 	cfg := Config{Brokers: []string{"localhost:9092"}, GroupID: "g1", Topic: "t1"}
 
-	c, err := NewConsumer(cfg, uc, zap.NewNop())
+	c, err := NewConsumer(cfg, uc, &nopLogger{})
 
 	assert.NoError(t, err)
 	assert.NotNil(t, c)
@@ -211,7 +217,7 @@ func TestNewConsumer_Error(t *testing.T) {
 	uc := mocks.NewMockOrderEventsUsecase(t)
 	cfg := Config{Brokers: []string{"localhost:9092"}}
 
-	c, err := NewConsumer(cfg, uc, zap.NewNop())
+	c, err := NewConsumer(cfg, uc, &nopLogger{})
 
 	assert.Error(t, err)
 	assert.Nil(t, c)
@@ -234,7 +240,7 @@ func TestConsumer_Run_ConsumeError(t *testing.T) {
 	c := &Consumer{
 		cfg:    Config{Topic: "test-topic"},
 		group:  mockGroup,
-		logger: zap.NewNop(),
+		logger: &nopLogger{},
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())

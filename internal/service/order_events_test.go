@@ -16,7 +16,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/zap"
 )
 
 func newPgUniqueErr() error {
@@ -24,7 +23,7 @@ func newPgUniqueErr() error {
 }
 
 func TestOrderEvents_Handle_InvalidInput(t *testing.T) {
-	svc := NewOrderEventsUsecase(nil, nil, zap.NewNop())
+	svc := NewOrderEventsUsecase(nil, nil, &nopLogger{})
 
 	err := svc.Handle(context.Background(), OrderEvent{OrderID: "", Status: "created"})
 	assert.Error(t, err)
@@ -36,7 +35,7 @@ func TestOrderEvents_Handle_InvalidInput(t *testing.T) {
 }
 
 func TestOrderEvents_Handle_UnknownStatus(t *testing.T) {
-	svc := NewOrderEventsUsecase(nil, nil, zap.NewNop())
+	svc := NewOrderEventsUsecase(nil, nil, &nopLogger{})
 	err := svc.Handle(context.Background(), OrderEvent{OrderID: "1", Status: "unknown_status_xyz"})
 	assert.NoError(t, err)
 }
@@ -44,7 +43,7 @@ func TestOrderEvents_Handle_UnknownStatus(t *testing.T) {
 func TestOrderEvents_Created_Success(t *testing.T) {
 	delivery := mocks.NewDeliveryUsecase(t)
 	gateway := gwmocks.NewMockOrdersGateway(t)
-	svc := NewOrderEventsUsecase(delivery, gateway, zap.NewNop())
+	svc := NewOrderEventsUsecase(delivery, gateway, &nopLogger{})
 
 	ctx := context.Background()
 	event := OrderEvent{
@@ -65,7 +64,7 @@ func TestOrderEvents_Created_Success(t *testing.T) {
 
 func TestOrderEvents_Created_GatewayError(t *testing.T) {
 	gateway := gwmocks.NewMockOrdersGateway(t)
-	svc := NewOrderEventsUsecase(nil, gateway, zap.NewNop())
+	svc := NewOrderEventsUsecase(nil, gateway, &nopLogger{})
 
 	gateway.On("GetOrder", mock.Anything, "ord-1").
 		Return(ordergw.OrderInfo{}, errors.New("network error"))
@@ -77,7 +76,7 @@ func TestOrderEvents_Created_GatewayError(t *testing.T) {
 
 func TestOrderEvents_Created_OrderNotFound_Skipped(t *testing.T) {
 	gateway := gwmocks.NewMockOrdersGateway(t)
-	svc := NewOrderEventsUsecase(nil, gateway, zap.NewNop())
+	svc := NewOrderEventsUsecase(nil, gateway, &nopLogger{})
 
 	gateway.On("GetOrder", mock.Anything, "ord-1").
 		Return(ordergw.OrderInfo{}, errors.New("rpc error: code = Unknown desc = not found"))
@@ -88,7 +87,7 @@ func TestOrderEvents_Created_OrderNotFound_Skipped(t *testing.T) {
 
 func TestOrderEvents_Created_StatusMismatch(t *testing.T) {
 	gateway := gwmocks.NewMockOrdersGateway(t)
-	svc := NewOrderEventsUsecase(nil, gateway, zap.NewNop())
+	svc := NewOrderEventsUsecase(nil, gateway, &nopLogger{})
 
 	gateway.On("GetOrder", mock.Anything, "ord-1").
 		Return(ordergw.OrderInfo{Status: "cancelled"}, nil)
@@ -100,7 +99,7 @@ func TestOrderEvents_Created_StatusMismatch(t *testing.T) {
 func TestOrderEvents_Created_AssignUniqueViolation(t *testing.T) {
 	delivery := mocks.NewDeliveryUsecase(t)
 	gateway := gwmocks.NewMockOrdersGateway(t)
-	svc := NewOrderEventsUsecase(delivery, gateway, zap.NewNop())
+	svc := NewOrderEventsUsecase(delivery, gateway, &nopLogger{})
 
 	gateway.On("GetOrder", mock.Anything, "ord-1").
 		Return(ordergw.OrderInfo{Status: "created"}, nil)
@@ -115,7 +114,7 @@ func TestOrderEvents_Created_AssignUniqueViolation(t *testing.T) {
 func TestOrderEvents_Created_AssignError(t *testing.T) {
 	delivery := mocks.NewDeliveryUsecase(t)
 	gateway := gwmocks.NewMockOrdersGateway(t)
-	svc := NewOrderEventsUsecase(delivery, gateway, zap.NewNop())
+	svc := NewOrderEventsUsecase(delivery, gateway, &nopLogger{})
 
 	gateway.On("GetOrder", mock.Anything, "ord-1").
 		Return(ordergw.OrderInfo{Status: "created"}, nil)
@@ -130,7 +129,7 @@ func TestOrderEvents_Created_AssignError(t *testing.T) {
 func TestOrderEvents_Created_BadTime(t *testing.T) {
 	delivery := mocks.NewDeliveryUsecase(t)
 	gateway := gwmocks.NewMockOrdersGateway(t)
-	svc := NewOrderEventsUsecase(delivery, gateway, zap.NewNop())
+	svc := NewOrderEventsUsecase(delivery, gateway, &nopLogger{})
 
 	gateway.On("GetOrder", mock.Anything, "ord-1").Return(ordergw.OrderInfo{Status: "created"}, nil)
 
@@ -145,7 +144,7 @@ func TestOrderEvents_Created_BadTime(t *testing.T) {
 func TestOrderEvents_Cancelled_Success(t *testing.T) {
 	delivery := mocks.NewDeliveryUsecase(t)
 	gateway := gwmocks.NewMockOrdersGateway(t)
-	svc := NewOrderEventsUsecase(delivery, gateway, zap.NewNop())
+	svc := NewOrderEventsUsecase(delivery, gateway, &nopLogger{})
 
 	gateway.On("GetOrder", mock.Anything, "ord-1").
 		Return(ordergw.OrderInfo{Status: "cancelled"}, nil)
@@ -160,7 +159,7 @@ func TestOrderEvents_Cancelled_Success(t *testing.T) {
 func TestOrderEvents_Cancelled_NotFoundInDB(t *testing.T) {
 	delivery := mocks.NewDeliveryUsecase(t)
 	gateway := gwmocks.NewMockOrdersGateway(t)
-	svc := NewOrderEventsUsecase(delivery, gateway, zap.NewNop())
+	svc := NewOrderEventsUsecase(delivery, gateway, &nopLogger{})
 
 	gateway.On("GetOrder", mock.Anything, "ord-1").
 		Return(ordergw.OrderInfo{Status: "cancelled"}, nil)
@@ -174,7 +173,7 @@ func TestOrderEvents_Cancelled_NotFoundInDB(t *testing.T) {
 
 func TestOrderEvents_Cancelled_GatewayCheckFail(t *testing.T) {
 	gateway := gwmocks.NewMockOrdersGateway(t)
-	svc := NewOrderEventsUsecase(nil, gateway, zap.NewNop())
+	svc := NewOrderEventsUsecase(nil, gateway, &nopLogger{})
 
 	gateway.On("GetOrder", mock.Anything, "ord-1").
 		Return(ordergw.OrderInfo{}, errors.New("net err"))
@@ -186,7 +185,7 @@ func TestOrderEvents_Cancelled_GatewayCheckFail(t *testing.T) {
 func TestOrderEvents_Completed_Success(t *testing.T) {
 	delivery := mocks.NewDeliveryUsecase(t)
 	gateway := gwmocks.NewMockOrdersGateway(t)
-	svc := NewOrderEventsUsecase(delivery, gateway, zap.NewNop())
+	svc := NewOrderEventsUsecase(delivery, gateway, &nopLogger{})
 
 	gateway.On("GetOrder", mock.Anything, "ord-1").
 		Return(ordergw.OrderInfo{Status: "completed"}, nil)
@@ -200,7 +199,7 @@ func TestOrderEvents_Completed_Success(t *testing.T) {
 
 func TestOrderEvents_Completed_StatusMismatch(t *testing.T) {
 	gateway := gwmocks.NewMockOrdersGateway(t)
-	svc := NewOrderEventsUsecase(nil, gateway, zap.NewNop())
+	svc := NewOrderEventsUsecase(nil, gateway, &nopLogger{})
 
 	gateway.On("GetOrder", mock.Anything, "ord-1").
 		Return(ordergw.OrderInfo{Status: "delivering"}, nil)
@@ -212,7 +211,7 @@ func TestOrderEvents_Completed_StatusMismatch(t *testing.T) {
 func TestOrderEvents_Completed_Err(t *testing.T) {
 	delivery := mocks.NewDeliveryUsecase(t)
 	gateway := gwmocks.NewMockOrdersGateway(t)
-	svc := NewOrderEventsUsecase(delivery, gateway, zap.NewNop())
+	svc := NewOrderEventsUsecase(delivery, gateway, &nopLogger{})
 
 	gateway.On("GetOrder", mock.Anything, "ord-1").
 		Return(ordergw.OrderInfo{Status: "completed"}, nil)
@@ -227,7 +226,7 @@ func TestOrderEvents_Completed_Err(t *testing.T) {
 func TestOrderEvents_Completed_NotFound(t *testing.T) {
 	delivery := mocks.NewDeliveryUsecase(t)
 	gateway := gwmocks.NewMockOrdersGateway(t)
-	svc := NewOrderEventsUsecase(delivery, gateway, zap.NewNop())
+	svc := NewOrderEventsUsecase(delivery, gateway, &nopLogger{})
 
 	gateway.On("GetOrder", mock.Anything, "ord-1").
 		Return(ordergw.OrderInfo{Status: "completed"}, nil)
@@ -241,7 +240,7 @@ func TestOrderEvents_Completed_NotFound(t *testing.T) {
 
 func TestOrderEvents_Cancelled_StatusMismatch(t *testing.T) {
 	gateway := gwmocks.NewMockOrdersGateway(t)
-	svc := NewOrderEventsUsecase(nil, gateway, zap.NewNop())
+	svc := NewOrderEventsUsecase(nil, gateway, &nopLogger{})
 
 	gateway.On("GetOrder", mock.Anything, "ord-1").
 		Return(ordergw.OrderInfo{Status: "created"}, nil)
@@ -253,25 +252,25 @@ func TestOrderEvents_Cancelled_StatusMismatch(t *testing.T) {
 func TestOrderEvents_Cancelled_UnassignGenericError(t *testing.T) {
 	delivery := mocks.NewDeliveryUsecase(t)
 	gateway := gwmocks.NewMockOrdersGateway(t)
-	svc := NewOrderEventsUsecase(delivery, gateway, zap.NewNop())
+	svc := NewOrderEventsUsecase(delivery, gateway, &nopLogger{})
 
 	gateway.On("GetOrder", mock.Anything, "ord-1").
 		Return(ordergw.OrderInfo{Status: "cancelled"}, nil)
 
 	delivery.On("Unassign", mock.Anything, "ord-1").
-		Return(int64(0), errors.New("db connection failed"))
+		Return(int64(0), errors.New("db connection "))
 
 	err := svc.Handle(context.Background(), OrderEvent{OrderID: "ord-1", Status: "cancelled"})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "db connection failed")
+	assert.Contains(t, err.Error(), "db connection ")
 }
 
 func TestOrderEvents_Completed_GatewayError(t *testing.T) {
 	gateway := gwmocks.NewMockOrdersGateway(t)
-	svc := NewOrderEventsUsecase(nil, gateway, zap.NewNop())
+	svc := NewOrderEventsUsecase(nil, gateway, &nopLogger{})
 
 	gateway.On("GetOrder", mock.Anything, "ord-1").
-		Return(ordergw.OrderInfo{}, errors.New("rpc failed"))
+		Return(ordergw.OrderInfo{}, errors.New("rpc "))
 
 	err := svc.Handle(context.Background(), OrderEvent{OrderID: "ord-1", Status: "completed"})
 	require.Error(t, err)

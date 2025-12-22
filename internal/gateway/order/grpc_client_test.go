@@ -12,11 +12,17 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
+
+type nopLogger struct{}
+
+func (n *nopLogger) Debug(msg string, args ...any) {}
+func (n *nopLogger) Info(msg string, args ...any)  {}
+func (n *nopLogger) Warn(msg string, args ...any)  {}
+func (n *nopLogger) Error(msg string, args ...any) {}
 
 func TestClient_ListOK(t *testing.T) {
 	cli := pbmocks.NewMockOrdersServiceClient(t)
@@ -40,7 +46,7 @@ func TestClient_ListOK(t *testing.T) {
 		mock.Anything,
 	).Return(resp, nil).Once()
 
-	c := newGRPCClientWithStub(cli, nil, zap.NewNop())
+	c := newGRPCClientWithStub(cli, nil, &nopLogger{})
 
 	got, err := c.ListNewOrders(context.Background(), from)
 	require.NoError(t, err)
@@ -59,7 +65,7 @@ func TestClient_ListErr(t *testing.T) {
 		Return((*orderpb.GetOrdersResponse)(nil), errors.New("boom")).
 		Once()
 
-	c := newGRPCClientWithStub(cli, nil, zap.NewNop())
+	c := newGRPCClientWithStub(cli, nil, &nopLogger{})
 
 	_, err := c.ListNewOrders(context.Background(), time.Now().UTC())
 	require.Error(t, err)
@@ -70,7 +76,7 @@ func TestClient_CloseFn(t *testing.T) {
 	cli := pbmocks.NewMockOrdersServiceClient(t)
 
 	calls := 0
-	c := newGRPCClientWithStub(cli, func() error { calls++; return nil }, zap.NewNop())
+	c := newGRPCClientWithStub(cli, func() error { calls++; return nil }, &nopLogger{})
 
 	require.NoError(t, c.Close())
 	require.Equal(t, 1, calls)
@@ -83,7 +89,7 @@ func TestClient_CloseNil(t *testing.T) {
 
 func TestClient_CloseNoFnNoConn(t *testing.T) {
 	cli := pbmocks.NewMockOrdersServiceClient(t)
-	c := newGRPCClientWithStub(cli, nil, zap.NewNop())
+	c := newGRPCClientWithStub(cli, nil, &nopLogger{})
 	require.NoError(t, c.Close())
 }
 
@@ -97,19 +103,19 @@ func TestClient_CloseConn(t *testing.T) {
 	require.NoError(t, err)
 	defer conn.Close()
 
-	c := &GRPCClient{conn: conn, cli: cli, logger: zap.NewNop()}
+	c := &GRPCClient{conn: conn, cli: cli, logger: &nopLogger{}}
 
 	require.NoError(t, c.Close())
 }
 
 func TestNew_OK(t *testing.T) {
-	c, err := NewGRPCClient(context.Background(), "127.0.0.1:1", zap.NewNop())
+	c, err := NewGRPCClient(context.Background(), "127.0.0.1:1", &nopLogger{})
 	require.NoError(t, err)
 	require.NoError(t, c.Close())
 }
 
 func TestNew_BadAddr(t *testing.T) {
-	_, err := NewGRPCClient(context.Background(), "%", zap.NewNop())
+	_, err := NewGRPCClient(context.Background(), "%", &nopLogger{})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "grpc dial")
 }
@@ -136,7 +142,7 @@ func TestClient_GetOrder_OK(t *testing.T) {
 		mock.Anything,
 	).Return(resp, nil).Once()
 
-	c := newGRPCClientWithStub(cli, nil, zap.NewNop())
+	c := newGRPCClientWithStub(cli, nil, &nopLogger{})
 
 	info, err := c.GetOrder(context.Background(), orderID)
 	require.NoError(t, err)
@@ -153,7 +159,7 @@ func TestClient_GetOrder_Err(t *testing.T) {
 		Return((*orderpb.GetOrderByIdResponse)(nil), errors.New("rpc error")).
 		Once()
 
-	c := newGRPCClientWithStub(cli, nil, zap.NewNop())
+	c := newGRPCClientWithStub(cli, nil, &nopLogger{})
 
 	_, err := c.GetOrder(context.Background(), "any-id")
 	require.Error(t, err)
@@ -171,7 +177,7 @@ func TestClient_GetOrder_NilOrder(t *testing.T) {
 	cli.On("GetOrderById", mock.Anything, mock.Anything, mock.Anything).
 		Return(resp, nil).Once()
 
-	c := newGRPCClientWithStub(cli, nil, zap.NewNop())
+	c := newGRPCClientWithStub(cli, nil, &nopLogger{})
 
 	_, err := c.GetOrder(context.Background(), "any-id")
 	require.Error(t, err)

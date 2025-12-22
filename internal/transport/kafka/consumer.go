@@ -7,10 +7,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/IBM/sarama"
-	"go.uber.org/zap"
-
 	"service-courier/internal/service"
+
+	"github.com/IBM/sarama"
 )
 
 //go:generate mockery --name=OrderEventsUsecase --dir=../../service --output=./mocks --outpkg=mocks --filename=MockOrderEventsUsecase.go --structname=MockOrderEventsUsecase
@@ -24,6 +23,12 @@ type Config struct {
 	GroupID string
 }
 
+type Logger interface {
+	Info(msg string, args ...any)
+	Warn(msg string, args ...any)
+	Error(msg string, args ...any)
+}
+
 var newConsumerGroupFunc = sarama.NewConsumerGroup
 
 type Consumer struct {
@@ -31,10 +36,10 @@ type Consumer struct {
 	group   sarama.ConsumerGroup
 	usecase service.OrderEventsUsecase
 	closed  atomic.Bool
-	logger  *zap.Logger
+	logger  Logger
 }
 
-func NewConsumer(cfg Config, uc service.OrderEventsUsecase, logger *zap.Logger) (*Consumer, error) {
+func NewConsumer(cfg Config, uc service.OrderEventsUsecase, logger Logger) (*Consumer, error) {
 	scfg := sarama.NewConfig()
 	scfg.Version = sarama.V3_3_0_0
 	scfg.Consumer.Group.Rebalance.Strategy = sarama.NewBalanceStrategyRoundRobin()
@@ -69,7 +74,7 @@ func (c *Consumer) Run(ctx context.Context) error {
 
 	go func() {
 		for err := range c.group.Errors() {
-			c.logger.Error("sarama internal error", zap.Error(err))
+			c.logger.Error("sarama internal error", err)
 		}
 	}()
 
@@ -79,7 +84,7 @@ func (c *Consumer) Run(ctx context.Context) error {
 		}
 
 		if err := c.group.Consume(ctx, []string{c.cfg.Topic}, h); err != nil {
-			c.logger.Error("consumer loop failed", zap.Error(err))
+			c.logger.Error("consumer loop ", err)
 			time.Sleep(300 * time.Millisecond)
 		}
 	}
@@ -87,7 +92,7 @@ func (c *Consumer) Run(ctx context.Context) error {
 
 type handler struct {
 	uc     service.OrderEventsUsecase
-	logger *zap.Logger
+	logger Logger
 }
 
 func (h *handler) Setup(_ sarama.ConsumerGroupSession) error   { return nil }
@@ -99,10 +104,10 @@ func (h *handler) ConsumeClaim(sess sarama.ConsumerGroupSession, claim sarama.Co
 			defer func() {
 				if r := recover(); r != nil {
 					h.logger.Error("consumer panic",
-						zap.Any("panic", r),
-						zap.String("topic", msg.Topic),
-						zap.Int32("partition", msg.Partition),
-						zap.Int64("offset", msg.Offset),
+						"panic", r,
+						"topic", msg.Topic,
+						"partition", msg.Partition,
+						"offset", msg.Offset,
 					)
 					sess.MarkMessage(msg, "panic")
 				}
@@ -111,22 +116,22 @@ func (h *handler) ConsumeClaim(sess sarama.ConsumerGroupSession, claim sarama.Co
 			var e service.OrderEvent
 			if err := json.Unmarshal(msg.Value, &e); err != nil {
 				h.logger.Warn("consumer skipped bad json",
-					zap.Error(err),
-					zap.String("topic", msg.Topic),
-					zap.Int64("offset", msg.Offset),
-					zap.ByteString("raw_value", msg.Value),
+					err,
+					"topic", msg.Topic,
+					"offset", msg.Offset,
+					"raw_value", msg.Value,
 				)
 				sess.MarkMessage(msg, "bad json")
 				return nil
 			}
 
 			if err := h.uc.Handle(sess.Context(), e); err != nil {
-				h.logger.Error("handle message failed",
-					zap.Error(err),
-					zap.String("order_id", e.OrderID),
-					zap.Int64("offset", msg.Offset),
+				h.logger.Error("handle message ",
+					err,
+					"order_id", e.OrderID,
+					"offset", msg.Offset,
 				)
-				return fmt.Errorf("handle failed: %w", err)
+				return fmt.Errorf("handle : %w", err)
 			}
 
 			sess.MarkMessage(msg, "ok")

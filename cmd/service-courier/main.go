@@ -24,30 +24,29 @@ import (
 )
 
 func main() {
-	logger, _ := zap.NewProduction()
-	defer logger.Sync()
+	zapLogger, _ := zap.NewProduction()
+	defer zapLogger.Sync()
 
-	undo := zap.ReplaceGlobals(logger)
-	defer undo()
+	appLogger := &zapAdapter{sugar: zapLogger.Sugar()}
 
-	logger.Info("starting service-courier")
+	appLogger.Info("starting service-courier")
 
 	rootCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	cfg, err := config.Load()
 	if err != nil {
-		logger.Fatal("config", zap.Error(err))
+		appLogger.Fatal("config", "error", err)
 	}
 
 	pool, err := db.Open(rootCtx, cfg.PGURL(), 0)
 	if err != nil {
-		logger.Fatal("db open", zap.Error(err))
+		appLogger.Fatal("db open", "error", err)
 	}
 	defer pool.Close()
 
 	courierRepository := courier.NewRepository(pool)
-	serviceUsecase := service.NewCouriersService(courierRepository, logger)
+	serviceUsecase := service.NewCouriersService(courierRepository, appLogger)
 
 	deliveryRepository := delivery.NewRepository(pool)
 	deliveryUsecase := service.NewDeliveryService(
@@ -58,22 +57,18 @@ func main() {
 
 	deliveryUsecase.StartOverdueWatcher(rootCtx, cfg.DeliveryCheckInterval)
 
-	orderAddr := cfg.OrderServiceGRPCAddr
-	if orderAddr == "" {
-		orderAddr = "localhost:50051"
-	}
-
-	logger.Info("connecting to order service via gRPC at", zap.String("addr", orderAddr))
-	orderClient, err := ordergw.NewGRPCClient(rootCtx, orderAddr, logger)
+	appLogger.Info("connecting to order service via gRPC at", "addr", cfg.OrderServiceGRPCAddr)
+	orderClient, err := ordergw.NewGRPCClient(rootCtx, cfg.OrderServiceGRPCAddr, appLogger)
 	if err != nil {
-		logger.Fatal("order gateway grpc", zap.Error(err))
+		appLogger.Fatal("order gateway grpc", "error", err)
 	}
+	appLogger.Info("grpc client connected", "addr", cfg.OrderServiceGRPCAddr)
 	defer orderClient.Close()
 
 	// const ordersPollInterval = 5 * time.Second
 	// service.StartOrderAssignmentWorker(rootCtx, orderClient, deliveryUsecase, ordersPollInterval)
 
-	eventsUC := service.NewOrderEventsUsecase(deliveryUsecase, orderClient, logger)
+	eventsUC := service.NewOrderEventsUsecase(deliveryUsecase, orderClient, appLogger)
 
 	brokers := strings.Split(cfg.KafkaBrokers, ",")
 	for i := range brokers {
@@ -84,36 +79,36 @@ func main() {
 		Brokers: brokers,
 		Topic:   cfg.KafkaTopic,
 		GroupID: cfg.KafkaGroupID,
-	}, eventsUC, logger)
+	}, eventsUC, appLogger)
 	if err != nil {
-		logger.Fatal("kafka consumer", zap.Error(err))
+		appLogger.Fatal("kafka consumer", "error", err)
 	}
 
 	defer func() {
 		if err := kc.Close(); err != nil {
-			logger.Error("kafka consumer close error", zap.Error(err))
+			appLogger.Error("kafka consumer close error", "error", err)
 		}
 	}()
 
 	kafkaDone := make(chan struct{})
 	go func() {
 		defer close(kafkaDone)
-		logger.Info("kafka consumer started",
-			zap.Strings("brokers", brokers),
-			zap.String("topic", cfg.KafkaTopic),
-			zap.String("group", cfg.KafkaGroupID),
+		appLogger.Info("kafka consumer started",
+			"brokers", brokers,
+			"topic", cfg.KafkaTopic,
+			"group", cfg.KafkaGroupID,
 		)
 
 		if err := kc.Run(rootCtx); err != nil {
-			logger.Error("kafka consumer stopped with error", zap.Error(err))
+			appLogger.Error("kafka consumer stopped with error", "error", err)
 			stop()
 		}
 	}()
 
-	courierHandler := httpcouriers.NewCouriersHandler(serviceUsecase, logger)
-	deliveriesHandler := httpdeliveries.NewDeliveriesHandler(deliveryUsecase, logger)
+	courierHandler := httpcouriers.NewCouriersHandler(serviceUsecase, appLogger)
+	deliveriesHandler := httpdeliveries.NewDeliveriesHandler(deliveryUsecase, appLogger)
 
-	mux := httpapi.NewMux(courierHandler, deliveriesHandler, logger)
+	mux := httpapi.NewMux(courierHandler, deliveriesHandler, appLogger)
 
 	addr := ":" + cfg.Port
 	srv := &http.Server{
@@ -126,34 +121,44 @@ func main() {
 	httpDone := make(chan struct{})
 	go func() {
 		defer close(httpDone)
-		logger.Info("service-courier listening on", zap.String("addre", addr))
+		appLogger.Info("service-courier listening on", "addr", addr)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			logger.Error("listen:", zap.Error(err))
+			appLogger.Error("listen:", "error", err)
 			stop()
 		}
 	}()
 
 	<-rootCtx.Done()
-	logger.Info("Shutting down service-courier...")
+	appLogger.Info("Shutting down service-courier...")
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
 	if err := srv.Shutdown(shutdownCtx); err != nil {
-		logger.Error("http shutdown failed", zap.Error(err))
+		appLogger.Error("http shutdown ", "error", err)
 	}
 
 	select {
 	case <-kafkaDone:
-		logger.Info("kafka consumer stopped")
+		appLogger.Info("kafka consumer stopped")
 	case <-shutdownCtx.Done():
-		logger.Warn("kafka consumer did not stop in time")
+		appLogger.Warn("kafka consumer did not stop in time")
 	}
 
 	select {
 	case <-httpDone:
-		logger.Info("http server stopped")
+		appLogger.Info("http server stopped")
 	case <-shutdownCtx.Done():
-		logger.Warn("http server did not stop in time")
+		appLogger.Warn("http server did not stop in time")
 	}
 }
+
+type zapAdapter struct {
+	sugar *zap.SugaredLogger
+}
+
+func (a *zapAdapter) Debug(msg string, args ...any) { a.sugar.Debugw(msg, args...) }
+func (a *zapAdapter) Info(msg string, args ...any)  { a.sugar.Infow(msg, args...) }
+func (a *zapAdapter) Warn(msg string, args ...any)  { a.sugar.Warnw(msg, args...) }
+func (a *zapAdapter) Error(msg string, args ...any) { a.sugar.Errorw(msg, args...) }
+func (a *zapAdapter) Fatal(msg string, args ...any) { a.sugar.Fatalw(msg, args...) }

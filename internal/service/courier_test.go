@@ -10,12 +10,18 @@ import (
 
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/zap"
 )
+
+type nopLogger struct{}
+
+func (n *nopLogger) Debug(msg string, args ...any) {}
+func (n *nopLogger) Info(msg string, args ...any)  {}
+func (n *nopLogger) Warn(msg string, args ...any)  {}
+func (n *nopLogger) Error(msg string, args ...any) {}
 
 func TestCouriersService_GetByID_OK(t *testing.T) {
 	mockRepo := mocks.NewMockCourierRepository(t)
-	svc := NewCouriersService(mockRepo, zap.NewNop())
+	svc := NewCouriersService(mockRepo, &nopLogger{})
 
 	expected := domain.Courier{
 		ID:            10,
@@ -38,7 +44,7 @@ func TestCouriersService_GetByID_OK(t *testing.T) {
 
 func TestCouriersService_GetByID_NotFound(t *testing.T) {
 	mockRepo := mocks.NewMockCourierRepository(t)
-	svc := NewCouriersService(mockRepo, zap.NewNop())
+	svc := NewCouriersService(mockRepo, &nopLogger{})
 
 	mockRepo.
 		On("GetCourier", mock.Anything, int64(99)).
@@ -52,7 +58,7 @@ func TestCouriersService_GetByID_NotFound(t *testing.T) {
 
 func TestCouriersService_GetByID_UnexpectedError(t *testing.T) {
 	mockRepo := mocks.NewMockCourierRepository(t)
-	svc := NewCouriersService(mockRepo, zap.NewNop())
+	svc := NewCouriersService(mockRepo, &nopLogger{})
 
 	mockRepo.
 		On("GetCourier", mock.Anything, int64(5)).
@@ -67,7 +73,7 @@ func TestCouriersService_GetByID_UnexpectedError(t *testing.T) {
 
 func TestCouriersService_List_OK(t *testing.T) {
 	mockRepo := mocks.NewMockCourierRepository(t)
-	svc := NewCouriersService(mockRepo, zap.NewNop())
+	svc := NewCouriersService(mockRepo, &nopLogger{})
 
 	expected := []domain.Courier{
 		{ID: 1, Name: "A"},
@@ -87,7 +93,7 @@ func TestCouriersService_List_OK(t *testing.T) {
 
 func TestCouriersService_List_RepoError(t *testing.T) {
 	mockRepo := mocks.NewMockCourierRepository(t)
-	svc := NewCouriersService(mockRepo, zap.NewNop())
+	svc := NewCouriersService(mockRepo, &nopLogger{})
 
 	mockRepo.
 		On("ListCouriers", mock.Anything).
@@ -103,7 +109,7 @@ func TestCouriersService_List_RepoError(t *testing.T) {
 
 func TestCouriersService_Create_OK(t *testing.T) {
 	mockRepo := mocks.NewMockCourierRepository(t)
-	svc := NewCouriersService(mockRepo, zap.NewNop())
+	svc := NewCouriersService(mockRepo, &nopLogger{})
 
 	var created *domain.Courier
 
@@ -137,7 +143,7 @@ func TestCouriersService_Create_OK(t *testing.T) {
 
 func TestCouriersService_Create_InvalidStatus(t *testing.T) {
 	mockRepo := mocks.NewMockCourierRepository(t)
-	svc := NewCouriersService(mockRepo, zap.NewNop())
+	svc := NewCouriersService(mockRepo, &nopLogger{})
 
 	_, err := svc.Create(
 		context.Background(),
@@ -153,7 +159,7 @@ func TestCouriersService_Create_InvalidStatus(t *testing.T) {
 
 func TestCouriersService_Create_InvalidTransport(t *testing.T) {
 	mockRepo := mocks.NewMockCourierRepository(t)
-	svc := NewCouriersService(mockRepo, zap.NewNop())
+	svc := NewCouriersService(mockRepo, &nopLogger{})
 
 	_, err := svc.Create(
 		context.Background(),
@@ -169,7 +175,7 @@ func TestCouriersService_Create_InvalidTransport(t *testing.T) {
 
 func TestCouriersService_Create_Conflict(t *testing.T) {
 	mockRepo := mocks.NewMockCourierRepository(t)
-	svc := NewCouriersService(mockRepo, zap.NewNop())
+	svc := NewCouriersService(mockRepo, &nopLogger{})
 
 	mockRepo.
 		On("CreateCourier", mock.Anything, mock.AnythingOfType("*domain.Courier")).
@@ -189,7 +195,7 @@ func TestCouriersService_Create_Conflict(t *testing.T) {
 
 func TestCouriersService_Create_UnexpectedError(t *testing.T) {
 	mockRepo := mocks.NewMockCourierRepository(t)
-	svc := NewCouriersService(mockRepo, zap.NewNop())
+	svc := NewCouriersService(mockRepo, &nopLogger{})
 
 	mockRepo.
 		On("CreateCourier", mock.Anything, mock.AnythingOfType("*domain.Courier")).
@@ -210,7 +216,7 @@ func TestCouriersService_Create_UnexpectedError(t *testing.T) {
 
 func TestCouriersService_Update_OK(t *testing.T) {
 	mockRepo := mocks.NewMockCourierRepository(t)
-	svc := NewCouriersService(mockRepo, zap.NewNop())
+	svc := NewCouriersService(mockRepo, &nopLogger{})
 
 	name := "Антон"
 	phone := "+79990000011"
@@ -241,7 +247,7 @@ func TestCouriersService_Update_OK(t *testing.T) {
 
 func TestCouriersService_Update_Trim(t *testing.T) {
 	mockRepo := mocks.NewMockCourierRepository(t)
-	svc := NewCouriersService(mockRepo, zap.NewNop())
+	svc := NewCouriersService(mockRepo, &nopLogger{})
 
 	nameIn := "   Антон   "
 	phoneIn := "   +79990000011   "
@@ -276,7 +282,7 @@ func TestCouriersService_Update_Trim(t *testing.T) {
 
 func TestCouriersService_Update_InvalidStatus(t *testing.T) {
 	mockRepo := mocks.NewMockCourierRepository(t)
-	svc := NewCouriersService(mockRepo, zap.NewNop())
+	svc := NewCouriersService(mockRepo, &nopLogger{})
 
 	invalidStatus := "sleeping"
 
@@ -294,7 +300,7 @@ func TestCouriersService_Update_InvalidStatus(t *testing.T) {
 
 func TestCouriersService_Update_InvalidTransport(t *testing.T) {
 	mockRepo := mocks.NewMockCourierRepository(t)
-	svc := NewCouriersService(mockRepo, zap.NewNop())
+	svc := NewCouriersService(mockRepo, &nopLogger{})
 
 	transport := "dragon"
 
@@ -311,7 +317,7 @@ func TestCouriersService_Update_InvalidTransport(t *testing.T) {
 
 func TestCouriersService_Update_NotFound(t *testing.T) {
 	mockRepo := mocks.NewMockCourierRepository(t)
-	svc := NewCouriersService(mockRepo, zap.NewNop())
+	svc := NewCouriersService(mockRepo, &nopLogger{})
 
 	name := "Антон"
 
@@ -334,7 +340,7 @@ func TestCouriersService_Update_NotFound(t *testing.T) {
 
 func TestCouriersService_Update_Conflict(t *testing.T) {
 	mockRepo := mocks.NewMockCourierRepository(t)
-	svc := NewCouriersService(mockRepo, zap.NewNop())
+	svc := NewCouriersService(mockRepo, &nopLogger{})
 
 	phone := "+79990000012"
 
@@ -357,7 +363,7 @@ func TestCouriersService_Update_Conflict(t *testing.T) {
 
 func TestCouriersService_Update_RepoValidationError(t *testing.T) {
 	mockRepo := mocks.NewMockCourierRepository(t)
-	svc := NewCouriersService(mockRepo, zap.NewNop())
+	svc := NewCouriersService(mockRepo, &nopLogger{})
 
 	name := "Антон"
 
@@ -380,7 +386,7 @@ func TestCouriersService_Update_RepoValidationError(t *testing.T) {
 
 func TestCouriersService_Update_UnexpectedError(t *testing.T) {
 	mockRepo := mocks.NewMockCourierRepository(t)
-	svc := NewCouriersService(mockRepo, zap.NewNop())
+	svc := NewCouriersService(mockRepo, &nopLogger{})
 
 	name := "Антон"
 

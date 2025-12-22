@@ -11,20 +11,40 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 )
 
+type testZapAdapter struct {
+	sugar *zap.SugaredLogger
+}
+
+func (a *testZapAdapter) Info(msg string, args ...any) {
+	a.sugar.Infow(msg, args...)
+}
+
+func (a *testZapAdapter) Warn(msg string, args ...any) {
+	a.sugar.Warnw(msg, args...)
+}
+
+func (a *testZapAdapter) Error(msg string, args ...any) {
+	a.sugar.Errorw(msg, args...)
+}
+
+func (a *testZapAdapter) Debug(msg string, args ...any) {
+	a.sugar.Debugw(msg, args...)
+}
+
 type MiddlewareSuite struct {
 	suite.Suite
 	logs   *observer.ObservedLogs
-	logger *zap.Logger
+	adapter Logger 
 }
 
 func (s *MiddlewareSuite) SetupTest() {
 	core, logs := observer.New(zap.InfoLevel)
 	s.logs = logs
-	s.logger = zap.New(core)
+	s.adapter = &testZapAdapter{sugar: zap.New(core).Sugar()}
 }
 
 func (s *MiddlewareSuite) runRequest(method, url, routePattern string, handlerStatus int) *httptest.ResponseRecorder {
-	mw := ObservabilityMiddleware(s.logger)
+	mw := ObservabilityMiddleware(s.adapter)
 
 	r := mux.NewRouter()
 	r.Use(mw)
@@ -89,7 +109,7 @@ func (s *MiddlewareSuite) TestResponseWriterWrapper() {
 }
 
 func (s *MiddlewareSuite) TestFallbackToUrlPath() {
-	mw := ObservabilityMiddleware(s.logger)
+	mw := ObservabilityMiddleware(s.adapter)
 	r := mux.NewRouter()
 	r.Use(mw)
 

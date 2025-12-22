@@ -202,3 +202,16 @@ func TestLoadDotEnv_EmptyKeyWarning(t *testing.T) {
 	err := loadDotEnv(envPath)
 	require.NoError(t, err)
 }
+
+func TestLoad_ValidationFailed(t *testing.T) {
+	resetFlags()
+	os.Args = []string{"test"}
+
+	t.Setenv("KAFKA_TOPIC", "") 
+
+	cfg, err := Load()
+
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "config validation :")
+	require.Equal(t, Config{}, cfg)
+}

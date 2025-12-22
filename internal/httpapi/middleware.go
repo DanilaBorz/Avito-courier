@@ -8,7 +8,6 @@ import (
 	"github.com/gorilla/mux"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
-	"go.uber.org/zap"
 )
 
 var (
@@ -44,7 +43,7 @@ func (rw *responseWriterWrapper) WriteHeader(code int) {
 	rw.ResponseWriter.WriteHeader(code)
 }
 
-func ObservabilityMiddleware(logger *zap.Logger) func(http.Handler) http.Handler {
+func ObservabilityMiddleware(logger Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
@@ -66,12 +65,12 @@ func ObservabilityMiddleware(logger *zap.Logger) func(http.Handler) http.Handler
 			httpRequestDuration.WithLabelValues(r.Method, path).Observe(duration.Seconds())
 
 			logger.Info("request handled",
-				zap.String("method", r.Method),
-				zap.String("path", r.URL.Path),
-				zap.Int("status", wrapper.statusCode),
-				zap.Duration("duration", duration),
-				zap.String("remote_addr", r.RemoteAddr),
-				zap.String("user_agent", r.UserAgent()),
+				"method", r.Method,
+				"path", r.URL.Path,
+				"status", wrapper.statusCode,
+				"duration", duration,
+				"remote_addr", r.RemoteAddr,
+				"user_agent", r.UserAgent(),
 			)
 		})
 	}

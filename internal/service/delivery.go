@@ -134,7 +134,7 @@ func (s *deliveryService) StartOverdueWatcher(ctx context.Context, interval time
 			case <-ticker.C:
 				now := time.Now().UTC()
 				if _, err := s.repo.ReleaseOverdueCouriers(ctx, now); err != nil {
-					log.Printf("delivery watcher: ReleaseOverdueCouriers failed: %v", err)
+					log.Printf("delivery watcher: ReleaseOverdueCouriers : %v", err)
 				}
 			}
 		}

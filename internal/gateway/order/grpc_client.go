@@ -7,20 +7,25 @@ import (
 
 	orderpb "service-courier/internal/gateway/orderpb"
 
-	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+type Logger interface {
+	Info(msg string, args ...any)
+	Warn(msg string, args ...any)
+	Error(msg string, args ...any)
+}
+
 type GRPCClient struct {
 	conn    *grpc.ClientConn
 	cli     orderpb.OrdersServiceClient
 	closeFn func() error
-	logger  *zap.Logger
+	logger  Logger
 }
 
-func newGRPCClientWithStub(cli orderpb.OrdersServiceClient, closeFn func() error, logger *zap.Logger) *GRPCClient {
+func newGRPCClientWithStub(cli orderpb.OrdersServiceClient, closeFn func() error, logger Logger) *GRPCClient {
 	return &GRPCClient{
 		conn:    nil,
 		cli:     cli,
@@ -29,7 +34,7 @@ func newGRPCClientWithStub(cli orderpb.OrdersServiceClient, closeFn func() error
 	}
 }
 
-func NewGRPCClient(ctx context.Context, addr string, logger *zap.Logger) (*GRPCClient, error) {
+func NewGRPCClient(ctx context.Context, addr string, logger Logger) (*GRPCClient, error) {
 	conn, err := grpc.NewClient(
 		addr,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -37,8 +42,6 @@ func NewGRPCClient(ctx context.Context, addr string, logger *zap.Logger) (*GRPCC
 	if err != nil {
 		return nil, fmt.Errorf("grpc dial: %w", err)
 	}
-
-	logger.Info("grpc client connected", zap.String("addr", addr))
 
 	cli := orderpb.NewOrdersServiceClient(conn)
 
@@ -63,7 +66,7 @@ func (c *GRPCClient) ListNewOrders(ctx context.Context, from time.Time) ([]Order
 		From: timestamppb.New(from),
 	})
 	if err != nil {
-		c.logger.Error("grpc GetOrders failed", zap.Error(err))
+		c.logger.Error("grpc GetOrders", err)
 		return nil, fmt.Errorf("grpc GetOrders: %w", err)
 	}
 
@@ -86,15 +89,15 @@ func (c *GRPCClient) GetOrder(ctx context.Context, orderID string) (OrderInfo, e
 		Id: orderID,
 	})
 	if err != nil {
-		c.logger.Error("grpc GetOrderById failed",
-			zap.String("order_id", orderID),
-			zap.Error(err),
+		c.logger.Error("grpc GetOrderById",
+			"order_id", orderID,
+			"error", err,
 		)
 		return OrderInfo{}, fmt.Errorf("grpc GetOrderById: %w", err)
 	}
 
 	if resp.Order == nil {
-		c.logger.Warn("grpc returned empty order", zap.String("order_id", orderID))
+		c.logger.Warn("grpc returned empty order", "order_id", orderID)
 		return OrderInfo{}, fmt.Errorf("grpc GetOrderById: order is nil")
 	}
 

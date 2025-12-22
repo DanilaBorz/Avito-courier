@@ -10,17 +10,23 @@ import (
 	"service-courier/internal/service/mocks"
 
 	"github.com/stretchr/testify/require"
-	"go.uber.org/zap"
 )
+
+type nopLogger struct{}
+
+func (n *nopLogger) Debug(msg string, args ...any) {}
+func (n *nopLogger) Info(msg string, args ...any)  {}
+func (n *nopLogger) Warn(msg string, args ...any)  {}
+func (n *nopLogger) Error(msg string, args ...any) {}
 
 func TestNewMux_PingRoute(t *testing.T) {
 	couriersUC := mocks.NewCouriersUsecase(t)
 	deliveriesUC := mocks.NewDeliveryUsecase(t)
 
-	couriersHandler := couriers.NewCouriersHandler(couriersUC, zap.NewNop())
-	deliveriesHandler := deliveries.NewDeliveriesHandler(deliveriesUC, zap.NewNop())
+	couriersHandler := couriers.NewCouriersHandler(couriersUC, &nopLogger{})
+	deliveriesHandler := deliveries.NewDeliveriesHandler(deliveriesUC, &nopLogger{})
 
-	mux := NewMux(couriersHandler, deliveriesHandler, zap.NewNop())
+	mux := NewMux(couriersHandler, deliveriesHandler, &nopLogger{})
 
 	req := httptest.NewRequest(http.MethodGet, "/ping", nil)
 	w := httptest.NewRecorder()

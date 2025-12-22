@@ -9,6 +9,19 @@ INTEGRATION_PACKAGES := \
     ./internal/storage/delivery
 DBURL := "host=$(POSTGRES_HOST) user=$(POSTGRES_USER) password=$(POSTGRES_PASSWORD) dbname=$(POSTGRES_DB) sslmode=disable"
 
+.PHONY: generate
+generate:
+	@echo "Generating mocks"
+	@find . -name "mock_*.go" -delete
+	@go generate ./...
+
+.PHONY: run
+run: docker-up
+	@echo "Waiting for database to be ready"
+	@sleep 2
+	@echo "Starting service-courier on port $(PORT)"
+	@go run ./cmd/service-courier --port $(PORT)
+
 .PHONY: tidy
 tidy:
 	@echo "go mod tidy"
