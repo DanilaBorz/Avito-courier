@@ -16,6 +16,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type nopLogger struct{}
+
+func (n *nopLogger) Debug(msg string, args ...any) {}
+func (n *nopLogger) Info(msg string, args ...any)  {}
+func (n *nopLogger) Warn(msg string, args ...any)  {}
+func (n *nopLogger) Error(msg string, args ...any) {}
+
 func TestCouriersHandler_GetByID_OK(t *testing.T) {
 	mockUC := mocks.NewCouriersUsecase(t)
 
@@ -31,7 +38,7 @@ func TestCouriersHandler_GetByID_OK(t *testing.T) {
 		On("GetByID", mock.Anything, int64(1)).
 		Return(expectedCourier, nil)
 
-	h := NewCouriersHandler(mockUC)
+	h := NewCouriersHandler(mockUC, &nopLogger{})
 
 	req := httptest.NewRequest(http.MethodGet, "/courier/1", nil)
 	w := httptest.NewRecorder()
@@ -58,7 +65,7 @@ func TestCouriersHandler_GetByID_OK(t *testing.T) {
 
 func TestCouriersHandler_GetByID_BadID(t *testing.T) {
 	mockUC := mocks.NewCouriersUsecase(t)
-	h := NewCouriersHandler(mockUC)
+	h := NewCouriersHandler(mockUC, &nopLogger{})
 
 	req := httptest.NewRequest(http.MethodGet, "/courier/abc", nil)
 	w := httptest.NewRecorder()
@@ -75,7 +82,7 @@ func TestCouriersHandler_GetByID_BadID(t *testing.T) {
 
 func TestCouriersHandler_GetByID_NotFound(t *testing.T) {
 	mockUC := mocks.NewCouriersUsecase(t)
-	h := NewCouriersHandler(mockUC)
+	h := NewCouriersHandler(mockUC, &nopLogger{})
 
 	mockUC.
 		On("GetByID", mock.Anything, int64(42)).
@@ -96,7 +103,7 @@ func TestCouriersHandler_GetByID_NotFound(t *testing.T) {
 
 func TestCouriersHandler_GetByID_UnexpectedError(t *testing.T) {
 	mockUC := mocks.NewCouriersUsecase(t)
-	h := NewCouriersHandler(mockUC)
+	h := NewCouriersHandler(mockUC, &nopLogger{})
 
 	mockUC.
 		On("GetByID", mock.Anything, int64(7)).
@@ -117,7 +124,7 @@ func TestCouriersHandler_GetByID_UnexpectedError(t *testing.T) {
 
 func TestCouriersHandler_List_OK(t *testing.T) {
 	mockUC := mocks.NewCouriersUsecase(t)
-	h := NewCouriersHandler(mockUC)
+	h := NewCouriersHandler(mockUC, &nopLogger{})
 
 	expected := []domain.Courier{
 		{
@@ -163,7 +170,7 @@ func TestCouriersHandler_List_OK(t *testing.T) {
 
 func TestCouriersHandler_List_Error(t *testing.T) {
 	mockUC := mocks.NewCouriersUsecase(t)
-	h := NewCouriersHandler(mockUC)
+	h := NewCouriersHandler(mockUC, &nopLogger{})
 
 	mockUC.
 		On("List", mock.Anything).
@@ -184,7 +191,7 @@ func TestCouriersHandler_List_Error(t *testing.T) {
 
 func TestCouriersHandler_Create_OK(t *testing.T) {
 	mockUC := mocks.NewCouriersUsecase(t)
-	h := NewCouriersHandler(mockUC)
+	h := NewCouriersHandler(mockUC, &nopLogger{})
 
 	body := `{
 		"name": "Антон",
@@ -234,7 +241,7 @@ func TestCouriersHandler_Create_OK(t *testing.T) {
 
 func TestCouriersHandler_Create_BadJSON(t *testing.T) {
 	mockUC := mocks.NewCouriersUsecase(t)
-	h := NewCouriersHandler(mockUC)
+	h := NewCouriersHandler(mockUC, &nopLogger{})
 
 	body := `{"name": "Антон",`
 
@@ -254,7 +261,7 @@ func TestCouriersHandler_Create_BadJSON(t *testing.T) {
 
 func TestCouriersHandler_Create_ValidationError_FromDTO(t *testing.T) {
 	mockUC := mocks.NewCouriersUsecase(t)
-	h := NewCouriersHandler(mockUC)
+	h := NewCouriersHandler(mockUC, &nopLogger{})
 
 	body := `{
 		"name": "Антон",
@@ -279,7 +286,7 @@ func TestCouriersHandler_Create_ValidationError_FromDTO(t *testing.T) {
 
 func TestCouriersHandler_Create_ValidationError_FromUsecase(t *testing.T) {
 	mockUC := mocks.NewCouriersUsecase(t)
-	h := NewCouriersHandler(mockUC)
+	h := NewCouriersHandler(mockUC, &nopLogger{})
 
 	body := `{
 		"name": "Антон",
@@ -314,7 +321,7 @@ func TestCouriersHandler_Create_ValidationError_FromUsecase(t *testing.T) {
 
 func TestCouriersHandler_Create_Conflict(t *testing.T) {
 	mockUC := mocks.NewCouriersUsecase(t)
-	h := NewCouriersHandler(mockUC)
+	h := NewCouriersHandler(mockUC, &nopLogger{})
 
 	body := `{
 		"name": "Антон",
@@ -349,7 +356,7 @@ func TestCouriersHandler_Create_Conflict(t *testing.T) {
 
 func TestCouriersHandler_Create_UnexpectedError(t *testing.T) {
 	mockUC := mocks.NewCouriersUsecase(t)
-	h := NewCouriersHandler(mockUC)
+	h := NewCouriersHandler(mockUC, &nopLogger{})
 
 	body := `{
 		"name": "Антон",
@@ -384,7 +391,7 @@ func TestCouriersHandler_Create_UnexpectedError(t *testing.T) {
 
 func TestCouriersHandler_Update_OK(t *testing.T) {
 	mockUC := mocks.NewCouriersUsecase(t)
-	h := NewCouriersHandler(mockUC)
+	h := NewCouriersHandler(mockUC, &nopLogger{})
 
 	body := `{
 		"id": 10,
@@ -438,7 +445,7 @@ func TestCouriersHandler_Update_OK(t *testing.T) {
 
 func TestCouriersHandler_Update_BadJSON(t *testing.T) {
 	mockUC := mocks.NewCouriersUsecase(t)
-	h := NewCouriersHandler(mockUC)
+	h := NewCouriersHandler(mockUC, &nopLogger{})
 
 	body := `{"id": 10, "name": "Антон"`
 
@@ -458,7 +465,7 @@ func TestCouriersHandler_Update_BadJSON(t *testing.T) {
 
 func TestCouriersHandler_Update_ValidationError_FromDTO(t *testing.T) {
 	mockUC := mocks.NewCouriersUsecase(t)
-	h := NewCouriersHandler(mockUC)
+	h := NewCouriersHandler(mockUC, &nopLogger{})
 
 	body := `{
 		"id": 0,
@@ -481,7 +488,7 @@ func TestCouriersHandler_Update_ValidationError_FromDTO(t *testing.T) {
 
 func TestCouriersHandler_Update_ValidationError_FromUsecase(t *testing.T) {
 	mockUC := mocks.NewCouriersUsecase(t)
-	h := NewCouriersHandler(mockUC)
+	h := NewCouriersHandler(mockUC, &nopLogger{})
 
 	body := `{
 		"id": 10,
@@ -515,7 +522,7 @@ func TestCouriersHandler_Update_ValidationError_FromUsecase(t *testing.T) {
 
 func TestCouriersHandler_Update_NotFound(t *testing.T) {
 	mockUC := mocks.NewCouriersUsecase(t)
-	h := NewCouriersHandler(mockUC)
+	h := NewCouriersHandler(mockUC, &nopLogger{})
 
 	body := `{
 		"id": 999,
@@ -549,7 +556,7 @@ func TestCouriersHandler_Update_NotFound(t *testing.T) {
 
 func TestCouriersHandler_Update_Conflict(t *testing.T) {
 	mockUC := mocks.NewCouriersUsecase(t)
-	h := NewCouriersHandler(mockUC)
+	h := NewCouriersHandler(mockUC, &nopLogger{})
 
 	body := `{
 		"id": 10,
@@ -583,7 +590,7 @@ func TestCouriersHandler_Update_Conflict(t *testing.T) {
 
 func TestCouriersHandler_Update_UnexpectedError(t *testing.T) {
 	mockUC := mocks.NewCouriersUsecase(t)
-	h := NewCouriersHandler(mockUC)
+	h := NewCouriersHandler(mockUC, &nopLogger{})
 
 	body := `{
 		"id": 10,
@@ -617,7 +624,7 @@ func TestCouriersHandler_Update_UnexpectedError(t *testing.T) {
 
 func TestCouriersHandler_Update_NoFields(t *testing.T) {
 	mockUC := mocks.NewCouriersUsecase(t)
-	h := NewCouriersHandler(mockUC)
+	h := NewCouriersHandler(mockUC, &nopLogger{})
 
 	body := `{"id": 10}`
 
@@ -636,7 +643,7 @@ func TestCouriersHandler_Update_NoFields(t *testing.T) {
 
 func TestCouriersHandler_Update_InvalidName(t *testing.T) {
 	mockUC := mocks.NewCouriersUsecase(t)
-	h := NewCouriersHandler(mockUC)
+	h := NewCouriersHandler(mockUC, &nopLogger{})
 
 	body := `{
 		"id": 10,
@@ -658,7 +665,7 @@ func TestCouriersHandler_Update_InvalidName(t *testing.T) {
 
 func TestCouriersHandler_Update_InvalidPhone(t *testing.T) {
 	mockUC := mocks.NewCouriersUsecase(t)
-	h := NewCouriersHandler(mockUC)
+	h := NewCouriersHandler(mockUC, &nopLogger{})
 
 	body := `{
 		"id": 10,

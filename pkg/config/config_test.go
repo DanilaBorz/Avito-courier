@@ -125,6 +125,7 @@ func TestLoad_OK_WithAliases(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Equal(t, "8080", cfg.Port)
+	require.Equal(t, "localhost:50051", cfg.OrderServiceGRPCAddr)
 	require.Equal(t, "pg-host", cfg.DBHost)
 	require.Equal(t, "15432", cfg.DBPort)
 	require.Equal(t, "pgdb", cfg.DBName)
@@ -200,4 +201,17 @@ func TestLoadDotEnv_EmptyKeyWarning(t *testing.T) {
 
 	err := loadDotEnv(envPath)
 	require.NoError(t, err)
+}
+
+func TestLoad_ValidationFailed(t *testing.T) {
+	resetFlags()
+	os.Args = []string{"test"}
+
+	t.Setenv("KAFKA_TOPIC", "") 
+
+	cfg, err := Load()
+
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "config validation :")
+	require.Equal(t, Config{}, cfg)
 }

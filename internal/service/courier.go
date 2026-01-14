@@ -27,12 +27,24 @@ type courierRepository interface {
 	UpdateCourierPartial(ctx context.Context, id int64, name, phone, status, transportType *string) (*domain.Courier, error)
 }
 
-type couriersService struct {
-	repo courierRepository
+type Logger interface {
+    Debug(msg string, args ...any)
+    Info(msg string, args ...any)
+    Warn(msg string, args ...any)
+    Error(msg string, args ...any)
 }
 
-func NewCouriersService(repo courierRepository) CouriersUsecase {
-	return &couriersService{repo: repo}
+type couriersService struct {
+	repo   courierRepository
+	logger Logger
+}
+
+func NewCouriersService(repo courierRepository, logger Logger) CouriersUsecase {
+	return &couriersService{
+		repo:   repo,
+		logger: logger,
+	}
+
 }
 
 func (s *couriersService) GetByID(ctx context.Context, id int64) (domain.Courier, error) {
@@ -120,11 +132,16 @@ func (s *couriersService) create(ctx context.Context, p createParams) (*domain.C
 	}
 
 	if err := s.repo.CreateCourier(ctx, c); err != nil {
-		if errors.Is(err, apperr.ErrConflict) || errors.Is(err, apperr.ErrValidation) {
-			return nil, err
+		if !errors.Is(err, apperr.ErrConflict) && !errors.Is(err, apperr.ErrValidation) {
+			s.logger.Error("repo create courier ", err)
 		}
 		return nil, fmt.Errorf("create courier: %w", err)
 	}
+
+	s.logger.Info("courier created",
+		"id", c.ID,
+		"phone", c.Phone,
+	)
 
 	return c, nil
 }
@@ -171,12 +188,15 @@ func (s *couriersService) update(ctx context.Context, p updateParams) (*domain.C
 
 	c, err := s.repo.UpdateCourierPartial(ctx, p.id, p.name, p.phone, p.status, p.transportType)
 	if err != nil {
-		if errors.Is(err, apperr.ErrNotFound) ||
-			errors.Is(err, apperr.ErrConflict) ||
-			errors.Is(err, apperr.ErrValidation) {
-			return nil, err
+		if !errors.Is(err, apperr.ErrNotFound) &&
+			!errors.Is(err, apperr.ErrConflict) &&
+			!errors.Is(err, apperr.ErrValidation) {
+			s.logger.Error("repo update courier ", "id", p.id, err)
 		}
 		return nil, fmt.Errorf("update courier id=%d: %w", p.id, err)
 	}
+
+	s.logger.Info("courier updated", "id", c.ID)
+
 	return c, nil
 }

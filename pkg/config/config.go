@@ -8,18 +8,23 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-playground/validator/v10"
 	"github.com/ilyakaznacheev/cleanenv"
 )
 
 type Config struct {
-	Port                  string        `env:"PORT" env-default:"8080"`
-	DBHost                string        `env:"DB_HOST" env-default:"localhost"`
-	DBPort                string        `env:"DB_PORT" env-default:"5432"`
-	DBName                string        `env:"DB_NAME" env-default:"test_db"`
+	Port                  string        `env:"PORT" env-default:"8080" validate:"required"`
+	OrderServiceGRPCAddr  string        `env:"ORDER_SERVICE_GRPC_ADDR" env-default:"localhost:50051" validate:"required"`
+	KafkaBrokers          string        `env:"KAFKA_BROKERS" env-default:"localhost:9093" validate:"required"`
+	KafkaTopic            string        `env:"KAFKA_TOPIC" env-default:"order.status.changed" validate:"required"`
+	KafkaGroupID          string        `env:"KAFKA_GROUP_ID" env-default:"service-courier" validate:"required"`
+	DBHost                string        `env:"DB_HOST" env-default:"localhost" validate:"required"`
+	DBPort                string        `env:"DB_PORT" env-default:"5432" validate:"required"`
+	DBName                string        `env:"DB_NAME" env-default:"test_db" validate:"required"`
 	DBUser                string        `env:"DB_USER"`
 	DBPass                string        `env:"DB_PASSWORD"`
-	DBSSLMode             string        `env:"DB_SSLMODE" env-default:"disable"`
-	DeliveryCheckInterval time.Duration `env:"DELIVERY_CHECK_INTERVAL" env-default:"10s"`
+	DBSSLMode             string        `env:"DB_SSLMODE" env-default:"disable" validate:"required"`
+	DeliveryCheckInterval time.Duration `env:"DELIVERY_CHECK_INTERVAL" env-default:"10s" validate:"required"`
 }
 
 func Load() (Config, error) {
@@ -43,6 +48,11 @@ func Load() (Config, error) {
 
 	if _, err := fmt.Sscanf(cfg.Port, "%d", new(int)); err != nil {
 		return Config{}, fmt.Errorf("invalid port %q: %w", cfg.Port, err)
+	}
+
+	validate := validator.New()
+	if err := validate.Struct(&cfg); err != nil {
+		return Config{}, fmt.Errorf("config validation : %w", err)
 	}
 
 	return cfg, nil

@@ -12,14 +12,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type nopLogger struct{}
+
+func (n *nopLogger) Debug(msg string, args ...any) {}
+func (n *nopLogger) Info(msg string, args ...any)  {}
+func (n *nopLogger) Warn(msg string, args ...any)  {}
+func (n *nopLogger) Error(msg string, args ...any) {}
+
 func TestNewMux_PingRoute(t *testing.T) {
 	couriersUC := mocks.NewCouriersUsecase(t)
 	deliveriesUC := mocks.NewDeliveryUsecase(t)
 
-	couriersHandler := couriers.NewCouriersHandler(couriersUC)
-	deliveriesHandler := deliveries.NewDeliveriesHandler(deliveriesUC)
+	couriersHandler := couriers.NewCouriersHandler(couriersUC, &nopLogger{})
+	deliveriesHandler := deliveries.NewDeliveriesHandler(deliveriesUC, &nopLogger{})
 
-	mux := NewMux(couriersHandler, deliveriesHandler)
+	mux := NewMux(couriersHandler, deliveriesHandler, &nopLogger{})
 
 	req := httptest.NewRequest(http.MethodGet, "/ping", nil)
 	w := httptest.NewRecorder()

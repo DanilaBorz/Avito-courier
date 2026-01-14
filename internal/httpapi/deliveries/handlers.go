@@ -14,12 +14,22 @@ import (
 
 const requestTimeout = 1 * time.Second
 
-type DeliveriesHandler struct {
-	usecase service.DeliveryUsecase
+type Logger interface {
+	Info(msg string, args ...any)
+	Warn(msg string, args ...any)
+	Error(msg string, args ...any)
 }
 
-func NewDeliveriesHandler(uc service.DeliveryUsecase) *DeliveriesHandler {
-	return &DeliveriesHandler{usecase: uc}
+type DeliveriesHandler struct {
+	usecase service.DeliveryUsecase
+	logger  Logger
+}
+
+func NewDeliveriesHandler(uc service.DeliveryUsecase, logger Logger) *DeliveriesHandler {
+	return &DeliveriesHandler{
+		usecase: uc,
+		logger:  logger,
+	}
 }
 
 func (h *DeliveriesHandler) Assign(w http.ResponseWriter, r *http.Request) {
@@ -84,33 +94,41 @@ func (h *DeliveriesHandler) parseUnassignRequest(r *http.Request) (unassignReque
 	return in, nil
 }
 
-func (h *DeliveriesHandler) writeAssignParseError(w http.ResponseWriter, _ error) {
+func (h *DeliveriesHandler) writeAssignParseError(w http.ResponseWriter, err error) {
+	h.logger.Warn("assign parse ", err)
 	http.Error(w, "bad json", http.StatusBadRequest)
 }
 
 func (h *DeliveriesHandler) writeAssignDomainError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, apperr.ErrValidation):
-		http.Error(w, "validation failed", http.StatusBadRequest)
+		h.logger.Info("assign validation ", err)
+		http.Error(w, "validation ", http.StatusBadRequest)
 	case errors.Is(err, apperr.ErrConflict):
+		h.logger.Info("assign : no couriers available", err)
 		http.Error(w, "no available couriers", http.StatusConflict)
 	default:
-		http.Error(w, "assign failed", http.StatusInternalServerError)
+		h.logger.Error("assign internal error", err)
+		http.Error(w, "assign ", http.StatusInternalServerError)
 	}
 }
 
-func (h *DeliveriesHandler) writeUnassignParseError(w http.ResponseWriter, _ error) {
+func (h *DeliveriesHandler) writeUnassignParseError(w http.ResponseWriter, err error) {
+	h.logger.Warn("unassign parse ", err)
 	http.Error(w, "bad json", http.StatusBadRequest)
 }
 
 func (h *DeliveriesHandler) writeUnassignDomainError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, apperr.ErrValidation):
-		http.Error(w, "validation failed", http.StatusBadRequest)
+		h.logger.Info("unassign validation ", err)
+		http.Error(w, "validation ", http.StatusBadRequest)
 	case errors.Is(err, apperr.ErrNotFound):
+		h.logger.Info("unassign: order not found", err)
 		http.Error(w, http.StatusText(http.StatusNotFound), http.StatusNotFound)
 	default:
-		http.Error(w, "unassign failed", http.StatusInternalServerError)
+		h.logger.Error("unassign internal error", err)
+		http.Error(w, "unassign ", http.StatusInternalServerError)
 	}
 }
 

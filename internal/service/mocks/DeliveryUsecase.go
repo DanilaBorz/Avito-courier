@@ -51,6 +51,34 @@ func (_m *DeliveryUsecase) Assign(ctx context.Context, orderID string, now time.
 	return r0, r1, r2
 }
 
+// Complete provides a mock function with given fields: ctx, orderID, completedAt
+func (_m *DeliveryUsecase) Complete(ctx context.Context, orderID string, completedAt time.Time) (int64, error) {
+	ret := _m.Called(ctx, orderID, completedAt)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Complete")
+	}
+
+	var r0 int64
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, time.Time) (int64, error)); ok {
+		return rf(ctx, orderID, completedAt)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, time.Time) int64); ok {
+		r0 = rf(ctx, orderID, completedAt)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, time.Time) error); ok {
+		r1 = rf(ctx, orderID, completedAt)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
 // StartOverdueWatcher provides a mock function with given fields: ctx, interval
 func (_m *DeliveryUsecase) StartOverdueWatcher(ctx context.Context, interval time.Duration) {
 	_m.Called(ctx, interval)

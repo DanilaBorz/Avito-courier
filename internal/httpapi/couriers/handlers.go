@@ -16,18 +16,29 @@ import (
 
 const requestTimeout = 1 * time.Second
 
-type CouriersHandler struct {
-	usecase service.CouriersUsecase
+type Logger interface {
+	Info(msg string, args ...any)
+	Warn(msg string, args ...any)
+	Error(msg string, args ...any)
 }
 
-func NewCouriersHandler(uc service.CouriersUsecase) *CouriersHandler {
-	return &CouriersHandler{usecase: uc}
+type CouriersHandler struct {
+	usecase service.CouriersUsecase
+	logger  Logger
+}
+
+func NewCouriersHandler(uc service.CouriersUsecase, logger Logger) *CouriersHandler {
+	return &CouriersHandler{
+		usecase: uc,
+		logger:  logger,
+	}
 }
 
 func (h *CouriersHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 	_, p := path.Split(r.URL.Path)
 	id, err := strconv.ParseInt(p, 10, 64)
 	if err != nil || id <= 0 {
+		h.logger.Info("invalid id format", "path_param", p)
 		http.Error(w, "invalid id", http.StatusBadRequest)
 		return
 	}
@@ -39,9 +50,11 @@ func (h *CouriersHandler) GetByID(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, apperr.ErrNotFound):
+			h.logger.Info("courier is not found", "id", id)
 			http.Error(w, http.StatusText(http.StatusNotFound), http.StatusNotFound)
 		default:
-			http.Error(w, "get failed", http.StatusInternalServerError)
+			h.logger.Error("get courier ", "id", id, err)
+			http.Error(w, "get ", http.StatusInternalServerError)
 		}
 		return
 	}
@@ -55,7 +68,8 @@ func (h *CouriersHandler) List(w http.ResponseWriter, r *http.Request) {
 
 	cs, err := h.usecase.List(ctx)
 	if err != nil {
-		http.Error(w, "failed to list", http.StatusInternalServerError)
+		h.logger.Error("list couriers ", err)
+		http.Error(w, " to list", http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, http.StatusOK, toCourierResponseSlice(cs))
@@ -64,11 +78,13 @@ func (h *CouriersHandler) List(w http.ResponseWriter, r *http.Request) {
 func (h *CouriersHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var in CreateCourierRequest
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		h.logger.Warn("can't decode json", err)
 		http.Error(w, "bad json", http.StatusBadRequest)
 		return
 	}
 	if err := in.Validate(); err != nil {
-		http.Error(w, "validation failed", http.StatusBadRequest)
+		h.logger.Info("create courier validation ", err)
+		http.Error(w, "validation ", http.StatusBadRequest)
 		return
 	}
 
@@ -79,11 +95,14 @@ func (h *CouriersHandler) Create(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, apperr.ErrValidation):
-			http.Error(w, "validation failed", http.StatusBadRequest)
+			h.logger.Info("validation ", err)
+			http.Error(w, "validation ", http.StatusBadRequest)
 		case errors.Is(err, apperr.ErrConflict):
+			h.logger.Info("courier conflict", "phone", in.Phone)
 			http.Error(w, "phone already exists", http.StatusConflict)
 		default:
-			http.Error(w, "create failed", http.StatusInternalServerError)
+			h.logger.Error(" to create courier", err)
+			http.Error(w, "create ", http.StatusInternalServerError)
 		}
 		return
 	}
@@ -94,11 +113,13 @@ func (h *CouriersHandler) Create(w http.ResponseWriter, r *http.Request) {
 func (h *CouriersHandler) Update(w http.ResponseWriter, r *http.Request) {
 	var in UpdateCourierRequest
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		h.logger.Warn("can't decode json", err)
 		http.Error(w, "bad json", http.StatusBadRequest)
 		return
 	}
 	if err := in.Validate(); err != nil {
-		http.Error(w, "validation failed", http.StatusBadRequest)
+		h.logger.Info("update validation ", err)
+		http.Error(w, "validation ", http.StatusBadRequest)
 		return
 	}
 
@@ -109,13 +130,17 @@ func (h *CouriersHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, apperr.ErrValidation):
-			http.Error(w, "validation failed", http.StatusBadRequest)
+			h.logger.Info("validation ", err)
+			http.Error(w, "validation ", http.StatusBadRequest)
 		case errors.Is(err, apperr.ErrNotFound):
+			h.logger.Info("courier is not found for update", "id", in.ID)
 			http.Error(w, http.StatusText(http.StatusNotFound), http.StatusNotFound)
 		case errors.Is(err, apperr.ErrConflict):
+			h.logger.Info("courier update conflict", "id", in.ID)
 			http.Error(w, "phone already exists", http.StatusConflict)
 		default:
-			http.Error(w, "update failed", http.StatusInternalServerError)
+			h.logger.Error("update courier ", "id", in.ID, err)
+			http.Error(w, "update ", http.StatusInternalServerError)
 		}
 		return
 	}

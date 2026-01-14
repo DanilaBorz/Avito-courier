@@ -16,6 +16,34 @@ type MockDeliveryRepository struct {
 	mock.Mock
 }
 
+// CompleteDeliveryAndMarkAvailable provides a mock function with given fields: ctx, orderID, completedAt
+func (_m *MockDeliveryRepository) CompleteDeliveryAndMarkAvailable(ctx context.Context, orderID string, completedAt time.Time) (int64, error) {
+	ret := _m.Called(ctx, orderID, completedAt)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CompleteDeliveryAndMarkAvailable")
+	}
+
+	var r0 int64
+	var r1 error
+	if rf, ok := ret.Get(0).(func(context.Context, string, time.Time) (int64, error)); ok {
+		return rf(ctx, orderID, completedAt)
+	}
+	if rf, ok := ret.Get(0).(func(context.Context, string, time.Time) int64); ok {
+		r0 = rf(ctx, orderID, completedAt)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+
+	if rf, ok := ret.Get(1).(func(context.Context, string, time.Time) error); ok {
+		r1 = rf(ctx, orderID, completedAt)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
+}
+
 // CreateDeliveryAndMarkBusy provides a mock function with given fields: ctx, courierID, orderID, deadline
 func (_m *MockDeliveryRepository) CreateDeliveryAndMarkBusy(ctx context.Context, courierID int64, orderID string, deadline time.Time) (domain.Delivery, error) {
 	ret := _m.Called(ctx, courierID, orderID, deadline)
