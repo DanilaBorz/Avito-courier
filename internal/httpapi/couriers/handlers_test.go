@@ -8,12 +8,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 	"service-courier/internal/apperr"
 	"service-courier/internal/domain"
 	"service-courier/internal/service/mocks"
-
-	"github.com/stretchr/testify/mock"
-	"github.com/stretchr/testify/require"
 )
 
 type nopLogger struct{}
@@ -46,7 +45,9 @@ func TestCouriersHandler_GetByID_OK(t *testing.T) {
 	h.GetByID(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	require.Equal(t, "application/json", resp.Header.Get("Content-Type"))
@@ -73,7 +74,9 @@ func TestCouriersHandler_GetByID_BadID(t *testing.T) {
 	h.GetByID(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 
@@ -94,7 +97,9 @@ func TestCouriersHandler_GetByID_NotFound(t *testing.T) {
 	h.GetByID(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusNotFound, resp.StatusCode)
 
@@ -115,7 +120,9 @@ func TestCouriersHandler_GetByID_UnexpectedError(t *testing.T) {
 	h.GetByID(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 
@@ -153,7 +160,9 @@ func TestCouriersHandler_List_OK(t *testing.T) {
 	h.List(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	require.Equal(t, "application/json", resp.Header.Get("Content-Type"))
@@ -182,7 +191,9 @@ func TestCouriersHandler_List_Error(t *testing.T) {
 	h.List(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 
@@ -225,7 +236,9 @@ func TestCouriersHandler_Create_OK(t *testing.T) {
 	h.Create(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusCreated, resp.StatusCode)
 	require.Equal(t, "application/json", resp.Header.Get("Content-Type"))
@@ -252,7 +265,9 @@ func TestCouriersHandler_Create_BadJSON(t *testing.T) {
 	h.Create(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 
@@ -277,7 +292,9 @@ func TestCouriersHandler_Create_ValidationError_FromDTO(t *testing.T) {
 	h.Create(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 
@@ -312,7 +329,9 @@ func TestCouriersHandler_Create_ValidationError_FromUsecase(t *testing.T) {
 	h.Create(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 
@@ -347,7 +366,9 @@ func TestCouriersHandler_Create_Conflict(t *testing.T) {
 	h.Create(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusConflict, resp.StatusCode)
 
@@ -382,7 +403,9 @@ func TestCouriersHandler_Create_UnexpectedError(t *testing.T) {
 	h.Create(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 
@@ -427,7 +450,9 @@ func TestCouriersHandler_Update_OK(t *testing.T) {
 	h.Update(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	require.Equal(t, "application/json", resp.Header.Get("Content-Type"))
@@ -456,7 +481,9 @@ func TestCouriersHandler_Update_BadJSON(t *testing.T) {
 	h.Update(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 
@@ -479,7 +506,9 @@ func TestCouriersHandler_Update_ValidationError_FromDTO(t *testing.T) {
 	h.Update(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 
@@ -513,7 +542,9 @@ func TestCouriersHandler_Update_ValidationError_FromUsecase(t *testing.T) {
 	h.Update(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 
@@ -547,7 +578,9 @@ func TestCouriersHandler_Update_NotFound(t *testing.T) {
 	h.Update(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusNotFound, resp.StatusCode)
 
@@ -581,7 +614,9 @@ func TestCouriersHandler_Update_Conflict(t *testing.T) {
 	h.Update(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusConflict, resp.StatusCode)
 
@@ -615,7 +650,9 @@ func TestCouriersHandler_Update_UnexpectedError(t *testing.T) {
 	h.Update(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 
@@ -635,7 +672,9 @@ func TestCouriersHandler_Update_NoFields(t *testing.T) {
 	h.Update(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	mockUC.AssertNotCalled(t, "Update")
@@ -657,7 +696,9 @@ func TestCouriersHandler_Update_InvalidName(t *testing.T) {
 	h.Update(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	mockUC.AssertNotCalled(t, "Update")
@@ -679,7 +720,9 @@ func TestCouriersHandler_Update_InvalidPhone(t *testing.T) {
 	h.Update(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	mockUC.AssertNotCalled(t, "Update")

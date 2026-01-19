@@ -3,13 +3,13 @@ package kafka
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync/atomic"
 	"time"
 
-	"service-courier/internal/service"
-
 	"github.com/IBM/sarama"
+	"service-courier/internal/service"
 )
 
 //go:generate mockery --name=OrderEventsUsecase --dir=../../service --output=./mocks --outpkg=mocks --filename=MockOrderEventsUsecase.go --structname=MockOrderEventsUsecase
@@ -79,13 +79,21 @@ func (c *Consumer) Run(ctx context.Context) error {
 	}()
 
 	for {
-		if ctx.Err() != nil {
-			return nil
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 
 		if err := c.group.Consume(ctx, []string{c.cfg.Topic}, h); err != nil {
+			if errors.Is(err, context.Canceled) {
+				return err
+			}
+
 			c.logger.Error("consumer loop ", err)
-			time.Sleep(300 * time.Millisecond)
+			select {
+			case <-time.After(300 * time.Millisecond):
+			case <-ctx.Done():
+				return ctx.Err()
+			}
 		}
 	}
 }

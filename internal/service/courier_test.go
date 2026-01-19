@@ -3,13 +3,13 @@ package service
 import (
 	"context"
 	"errors"
-	"service-courier/internal/apperr"
-	"service-courier/internal/domain"
-	"service-courier/internal/service/mocks"
 	"testing"
 
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"service-courier/internal/apperr"
+	"service-courier/internal/domain"
+	"service-courier/internal/service/mocks"
 )
 
 type nopLogger struct{}

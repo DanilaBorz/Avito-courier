@@ -7,12 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	"service-courier/internal/domain"
 	ordergw "service-courier/internal/gateway/order"
 	ordermocks "service-courier/internal/gateway/order/mocks"
 	servicemocks "service-courier/internal/service/mocks"
-
-	"github.com/stretchr/testify/require"
 )
 
 func mkWorker(gw OrdersGateway, d DeliveryUsecase, interval time.Duration, cursor time.Time) *ordersWorker {

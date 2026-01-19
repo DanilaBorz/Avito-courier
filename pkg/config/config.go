@@ -25,6 +25,10 @@ type Config struct {
 	DBPass                string        `env:"DB_PASSWORD"`
 	DBSSLMode             string        `env:"DB_SSLMODE" env-default:"disable" validate:"required"`
 	DeliveryCheckInterval time.Duration `env:"DELIVERY_CHECK_INTERVAL" env-default:"10s" validate:"required"`
+	RateLimitRPS          float64       `env:"RATE_LIMIT_RPS" env-default:"5"`
+	RateLimitBurst        int           `env:"RATE_LIMIT_BURST" env-default:"5"`
+	GatewayMaxRetries     int           `env:"GATEWAY_MAX_RETRIES" env-default:"3"`
+	GatewayRetryBaseDelay time.Duration `env:"GATEWAY_RETRY_BASE_DELAY" env-default:"100ms"`
 }
 
 func Load() (Config, error) {
@@ -80,7 +84,10 @@ func loadDotEnv(path string) error {
 	if err != nil {
 		return fmt.Errorf("open %s: %w", path, err)
 	}
-	defer f.Close()
+
+	defer func() {
+		_ = f.Close()
+	}()
 
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {

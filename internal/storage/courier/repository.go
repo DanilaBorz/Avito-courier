@@ -6,13 +6,12 @@ import (
 	"fmt"
 	"time"
 
-	"service-courier/internal/apperr"
-	"service-courier/internal/domain"
-
 	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"service-courier/internal/apperr"
+	"service-courier/internal/domain"
 )
 
 type Repository struct {

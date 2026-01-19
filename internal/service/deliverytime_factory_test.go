@@ -4,10 +4,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	"service-courier/internal/apperr"
 	"service-courier/internal/domain"
-
-	"github.com/stretchr/testify/require"
 )
 
 func TestDefaultDeliveryFactory_Create_Durations(t *testing.T) {
