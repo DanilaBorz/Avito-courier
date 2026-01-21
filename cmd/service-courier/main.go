@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	_ "net/http/pprof"
 	"os/signal"
 	"strings"
 	"syscall"
@@ -40,6 +41,18 @@ func main() {
 	if err != nil {
 		appLogger.Fatal("config", "error", err)
 	}
+
+	pprofSrv := &http.Server{
+		Addr:    "localhost:6060",
+		Handler: nil,
+	}
+
+	go func() {
+		appLogger.Info("starting pprof server", "addr", pprofSrv.Addr)
+		if err := pprofSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			appLogger.Error("pprof server error", "error", err)
+		}
+	}()
 
 	pool, err := db.Open(rootCtx, cfg.PGURL(), 0)
 	if err != nil {
@@ -142,6 +155,10 @@ func main() {
 
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		appLogger.Error("http shutdown ", "error", err)
+	}
+
+	if err := pprofSrv.Shutdown(shutdownCtx); err != nil {
+		appLogger.Error("pprof srv shutdown error", "error", err)
 	}
 
 	select {
