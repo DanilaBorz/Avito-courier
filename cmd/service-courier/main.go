@@ -42,17 +42,21 @@ func main() {
 		appLogger.Fatal("config", "error", err)
 	}
 
-	pprofSrv := &http.Server{
-		Addr:    "localhost:6060",
-		Handler: nil,
-	}
+	var pprofServer *http.Server
 
-	go func() {
-		appLogger.Info("starting pprof server", "addr", pprofSrv.Addr)
-		if err := pprofSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			appLogger.Error("pprof server error", "error", err)
+	if cfg.PprofEnabled {
+		pprofServer = &http.Server{
+			Addr:    cfg.PprofAddr,
+			Handler: nil,
 		}
-	}()
+
+		go func() {
+			appLogger.Info("starting pprof server", "addr", pprofServer.Addr)
+			if err := pprofServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				appLogger.Error("pprof server", "error", err)
+			}
+		}()
+	}
 
 	pool, err := db.Open(rootCtx, cfg.PGURL(), 0)
 	if err != nil {
@@ -157,8 +161,10 @@ func main() {
 		appLogger.Error("http shutdown ", "error", err)
 	}
 
-	if err := pprofSrv.Shutdown(shutdownCtx); err != nil {
-		appLogger.Error("pprof srv shutdown error", "error", err)
+	if pprofServer != nil {
+		if err := pprofServer.Shutdown(shutdownCtx); err != nil {
+			appLogger.Error("pprof server shutdown", "error", err)
+		}
 	}
 
 	select {

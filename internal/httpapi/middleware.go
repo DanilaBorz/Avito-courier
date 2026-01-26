@@ -102,6 +102,7 @@ func RateLimitMiddleware(limiter *RateLimiter, logger Logger) func(http.Handler)
 					"remote_addr", r.RemoteAddr,
 				)
 
+				w.Header().Set("Retry-After", "1")
 				w.WriteHeader(http.StatusTooManyRequests)
 				_, _ = w.Write([]byte("429 Too Many Requests"))
 				return

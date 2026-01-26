@@ -14,6 +14,8 @@ import (
 
 type Config struct {
 	Port                  string        `env:"PORT" env-default:"8080" validate:"required"`
+	PprofEnabled          bool          `env:"PPROF_ENABLED" env-default:"false"`
+	PprofAddr             string        `env:"PPROF_ADDR" env-default:"localhost:6060"`
 	OrderServiceGRPCAddr  string        `env:"ORDER_SERVICE_GRPC_ADDR" env-default:"localhost:50051" validate:"required"`
 	KafkaBrokers          string        `env:"KAFKA_BROKERS" env-default:"localhost:9093" validate:"required"`
 	KafkaTopic            string        `env:"KAFKA_TOPIC" env-default:"order.status.changed" validate:"required"`
