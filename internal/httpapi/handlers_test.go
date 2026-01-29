@@ -16,7 +16,9 @@ func TestPing(t *testing.T) {
 	Ping(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	require.Equal(t, "application/json", resp.Header.Get("Content-Type"))
@@ -33,7 +35,9 @@ func TestHealthcheck(t *testing.T) {
 	Healthcheck(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusNoContent, resp.StatusCode)
 }

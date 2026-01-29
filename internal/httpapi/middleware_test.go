@@ -33,8 +33,8 @@ func (a *testZapAdapter) Debug(msg string, args ...any) {
 
 type MiddlewareSuite struct {
 	suite.Suite
-	logs   *observer.ObservedLogs
-	adapter Logger 
+	logs    *observer.ObservedLogs
+	adapter Logger
 }
 
 func (s *MiddlewareSuite) SetupTest() {
@@ -132,4 +132,27 @@ func (s *MiddlewareSuite) TestFallbackToUrlPath() {
 
 func TestMiddlewareSuite(t *testing.T) {
 	suite.Run(t, new(MiddlewareSuite))
+}
+
+func (s *MiddlewareSuite) TestRateLimitFallbackToUrlPath() {
+	limiter := NewRateLimiter(0, 0)
+	mw := RateLimitMiddleware(limiter, s.adapter)
+
+	r := mux.NewRouter()
+	r.Use(mw)
+
+	r.NewRoute().HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	req := httptest.NewRequest("GET", "/rate-limit-fallback", nil)
+	rr := httptest.NewRecorder()
+
+	r.ServeHTTP(rr, req)
+
+	s.Equal(http.StatusTooManyRequests, rr.Code)
+
+	s.Require().Equal(1, s.logs.Len())
+	fields := s.logs.All()[0].ContextMap()
+	s.Equal("/rate-limit-fallback", fields["path"])
 }

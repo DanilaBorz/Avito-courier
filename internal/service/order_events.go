@@ -7,10 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"service-courier/internal/apperr"
 	ordergw "service-courier/internal/gateway/order"
-
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type OrderEvent struct {

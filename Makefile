@@ -8,6 +8,8 @@ INTEGRATION_PACKAGES := \
     ./internal/storage/courier \
     ./internal/storage/delivery
 DBURL := "host=$(POSTGRES_HOST) user=$(POSTGRES_USER) password=$(POSTGRES_PASSWORD) dbname=$(POSTGRES_DB) sslmode=disable"
+LINT_BIN := $(CURDIR)/bin/golangci-lint
+LINT_VER := latest
 
 .PHONY: generate
 generate:
@@ -95,3 +97,20 @@ clean:
 	@rm -f *.test
 	@find . -type f -name '*.test' -delete 2>/dev/null || true
 	@echo "clean complete."
+
+.PHONY: install-lint
+install-lint:
+	@if [ ! -f $(LINT_BIN) ]; then \
+		echo "installing golangci-lint $(LINT_VER)"; \
+		curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $(CURDIR)/bin $(LINT_VER); \
+	fi
+
+.PHONY: lint
+lint: install-lint
+	@echo "running golangci-lint"
+	@$(LINT_BIN) run ./...
+
+.PHONY: lint-fix
+lint-fix: install-lint
+	@echo "running golangci-lint fix"
+	@$(LINT_BIN) run --fix ./...

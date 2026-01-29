@@ -9,12 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 	"service-courier/internal/apperr"
 	"service-courier/internal/domain"
 	"service-courier/internal/service/mocks"
-
-	"github.com/stretchr/testify/mock"
-	"github.com/stretchr/testify/require"
 )
 
 type nopLogger struct{}
@@ -58,7 +57,9 @@ func TestDeliveriesHandler_Assign_OK(t *testing.T) {
 	h.Assign(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	require.Equal(t, "application/json", resp.Header.Get("Content-Type"))
@@ -87,7 +88,9 @@ func TestDeliveriesHandler_Assign_BadJSON(t *testing.T) {
 	h.Assign(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 
@@ -107,7 +110,9 @@ func TestDeliveriesHandler_Assign_EmptyOrderID(t *testing.T) {
 	h.Assign(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 
@@ -135,7 +140,9 @@ func TestDeliveriesHandler_Assign_ValidationError(t *testing.T) {
 	h.Assign(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 
@@ -163,7 +170,9 @@ func TestDeliveriesHandler_Assign_Conflict(t *testing.T) {
 	h.Assign(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusConflict, resp.StatusCode)
 
@@ -191,7 +200,9 @@ func TestDeliveriesHandler_Assign_UnexpectedError(t *testing.T) {
 	h.Assign(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 
@@ -218,7 +229,9 @@ func TestDeliveriesHandler_Unassign_OK(t *testing.T) {
 	h.Unassign(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
@@ -245,7 +258,9 @@ func TestDeliveriesHandler_Unassign_BadJSON(t *testing.T) {
 	h.Unassign(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 
@@ -265,7 +280,9 @@ func TestDeliveriesHandler_Unassign_EmptyOrderID(t *testing.T) {
 	h.Unassign(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 
@@ -292,7 +309,9 @@ func TestDeliveriesHandler_Unassign_ValidationError(t *testing.T) {
 	h.Unassign(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 
@@ -319,7 +338,9 @@ func TestDeliveriesHandler_Unassign_NotFound(t *testing.T) {
 	h.Unassign(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusNotFound, resp.StatusCode)
 
@@ -346,7 +367,9 @@ func TestDeliveriesHandler_Unassign_UnexpectedError(t *testing.T) {
 	h.Unassign(w, req)
 
 	resp := w.Result()
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	require.Equal(t, http.StatusInternalServerError, resp.StatusCode)
 

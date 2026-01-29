@@ -7,13 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"service-courier/internal/apperr"
-	"service-courier/internal/domain"
-	"service-courier/internal/service/mocks"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"service-courier/internal/apperr"
+	"service-courier/internal/domain"
+	"service-courier/internal/service/mocks"
 )
 
 func TestDeliveryService_Assign_OK(t *testing.T) {

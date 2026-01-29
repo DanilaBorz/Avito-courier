@@ -11,7 +11,6 @@ import (
 	"github.com/IBM/sarama"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
-
 	"service-courier/internal/service"
 	"service-courier/internal/transport/kafka/mocks"
 )

@@ -206,8 +206,7 @@ func TestLoadDotEnv_EmptyKeyWarning(t *testing.T) {
 func TestLoad_ValidationFailed(t *testing.T) {
 	resetFlags()
 	os.Args = []string{"test"}
-
-	t.Setenv("KAFKA_TOPIC", "") 
+	t.Setenv("KAFKA_TOPIC", "")
 
 	cfg, err := Load()
 

@@ -3,11 +3,10 @@ package httpapi
 import (
 	"net/http"
 
-	"service-courier/internal/httpapi/couriers"
-	"service-courier/internal/httpapi/deliveries"
-
 	"github.com/gorilla/mux"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"service-courier/internal/httpapi/couriers"
+	"service-courier/internal/httpapi/deliveries"
 )
 
 type Logger interface {
@@ -20,9 +19,15 @@ func NewMux(
 	couriersHandler *couriers.CouriersHandler,
 	deliveriesHandler *deliveries.DeliveriesHandler,
 	logger Logger,
+	rps float64,
+	burst int,
 ) http.Handler {
 	r := mux.NewRouter()
+
+	limiter := NewRateLimiter(rps, burst)
+
 	r.Use(ObservabilityMiddleware(logger))
+	r.Use(RateLimitMiddleware(limiter, logger))
 
 	r.HandleFunc("/ping", Ping).Methods(http.MethodGet)
 	r.HandleFunc("/healthcheck", Healthcheck).Methods(http.MethodGet, http.MethodHead)

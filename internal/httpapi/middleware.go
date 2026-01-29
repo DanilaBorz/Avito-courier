@@ -27,6 +27,14 @@ var (
 		},
 		[]string{"method", "path"},
 	)
+
+	rateLimitExceededTotal = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "rate_limit_exceeded_total",
+			Help: "Total number of rate limited requests",
+		},
+		[]string{"method", "path"},
+	)
 )
 
 type responseWriterWrapper struct {
@@ -72,6 +80,34 @@ func ObservabilityMiddleware(logger Logger) func(http.Handler) http.Handler {
 				"remote_addr", r.RemoteAddr,
 				"user_agent", r.UserAgent(),
 			)
+		})
+	}
+}
+
+func RateLimitMiddleware(limiter *RateLimiter, logger Logger) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !limiter.Allow() {
+				route := mux.CurrentRoute(r)
+				path, _ := route.GetPathTemplate()
+				if path == "" {
+					path = r.URL.Path
+				}
+
+				rateLimitExceededTotal.WithLabelValues(r.Method, path).Inc()
+
+				logger.Warn("rate limit exceeded",
+					"method", r.Method,
+					"path", r.URL.Path,
+					"remote_addr", r.RemoteAddr,
+				)
+
+				w.Header().Set("Retry-After", "1")
+				w.WriteHeader(http.StatusTooManyRequests)
+				_, _ = w.Write([]byte("429 Too Many Requests"))
+				return
+			}
+			next.ServeHTTP(w, r)
 		})
 	}
 }

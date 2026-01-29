@@ -6,16 +6,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 	"service-courier/internal/apperr"
 	"service-courier/internal/domain"
 	ordergw "service-courier/internal/gateway/order"
 	gwmocks "service-courier/internal/gateway/order/mocks"
 	"service-courier/internal/service/mocks"
-
-	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
-	"github.com/stretchr/testify/require"
 )
 
 func newPgUniqueErr() error {

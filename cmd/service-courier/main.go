@@ -2,13 +2,16 @@ package main
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
+	_ "net/http/pprof"
 	"os/signal"
 	"strings"
 	"syscall"
 	"time"
 
+	"go.uber.org/zap"
 	ordergw "service-courier/internal/gateway/order"
 	httpapi "service-courier/internal/httpapi"
 	httpcouriers "service-courier/internal/httpapi/couriers"
@@ -19,13 +22,13 @@ import (
 	"service-courier/internal/storage/delivery"
 	kafkatr "service-courier/internal/transport/kafka"
 	"service-courier/pkg/config"
-
-	"go.uber.org/zap"
 )
 
 func main() {
 	zapLogger, _ := zap.NewProduction()
-	defer zapLogger.Sync()
+	defer func() {
+		_ = zapLogger.Sync()
+	}()
 
 	appLogger := &zapAdapter{sugar: zapLogger.Sugar()}
 
@@ -37,6 +40,22 @@ func main() {
 	cfg, err := config.Load()
 	if err != nil {
 		appLogger.Fatal("config", "error", err)
+	}
+
+	var pprofServer *http.Server
+
+	if cfg.PprofEnabled {
+		pprofServer = &http.Server{
+			Addr:    cfg.PprofAddr,
+			Handler: nil,
+		}
+
+		go func() {
+			appLogger.Info("starting pprof server", "addr", pprofServer.Addr)
+			if err := pprofServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				appLogger.Error("pprof server", "error", err)
+			}
+		}()
 	}
 
 	pool, err := db.Open(rootCtx, cfg.PGURL(), 0)
@@ -58,12 +77,16 @@ func main() {
 	deliveryUsecase.StartOverdueWatcher(rootCtx, cfg.DeliveryCheckInterval)
 
 	appLogger.Info("connecting to order service via gRPC at", "addr", cfg.OrderServiceGRPCAddr)
-	orderClient, err := ordergw.NewGRPCClient(rootCtx, cfg.OrderServiceGRPCAddr, appLogger)
+	orderClient, err := ordergw.NewGRPCClient(rootCtx, cfg.OrderServiceGRPCAddr, appLogger, cfg.GatewayMaxRetries, cfg.GatewayRetryBaseDelay)
 	if err != nil {
 		appLogger.Fatal("order gateway grpc", "error", err)
 	}
 	appLogger.Info("grpc client connected", "addr", cfg.OrderServiceGRPCAddr)
-	defer orderClient.Close()
+	defer func() {
+		if err := orderClient.Close(); err != nil {
+			appLogger.Error("order client close", "error", err)
+		}
+	}()
 
 	// const ordersPollInterval = 5 * time.Second
 	// service.StartOrderAssignmentWorker(rootCtx, orderClient, deliveryUsecase, ordersPollInterval)
@@ -99,7 +122,7 @@ func main() {
 			"group", cfg.KafkaGroupID,
 		)
 
-		if err := kc.Run(rootCtx); err != nil {
+		if err := kc.Run(rootCtx); err != nil && !errors.Is(err, context.Canceled) {
 			appLogger.Error("kafka consumer stopped with error", "error", err)
 			stop()
 		}
@@ -108,7 +131,7 @@ func main() {
 	courierHandler := httpcouriers.NewCouriersHandler(serviceUsecase, appLogger)
 	deliveriesHandler := httpdeliveries.NewDeliveriesHandler(deliveryUsecase, appLogger)
 
-	mux := httpapi.NewMux(courierHandler, deliveriesHandler, appLogger)
+	mux := httpapi.NewMux(courierHandler, deliveriesHandler, appLogger, cfg.RateLimitRPS, cfg.RateLimitBurst)
 
 	addr := ":" + cfg.Port
 	srv := &http.Server{
@@ -136,6 +159,12 @@ func main() {
 
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		appLogger.Error("http shutdown ", "error", err)
+	}
+
+	if pprofServer != nil {
+		if err := pprofServer.Shutdown(shutdownCtx); err != nil {
+			appLogger.Error("pprof server shutdown", "error", err)
+		}
 	}
 
 	select {
